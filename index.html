@@ -6191,6 +6191,11 @@ const KOTOBA=[
    保存：文字と画像は IndexedDB（この端末だけ）。メモのある問題の一覧だけ localStorage にも持つ（ホームの件数表示用）。 */
 const MyNote = (() => {
   let DBN = "", IDXK = "", dbp = null, idx = {};
+  /* 2026-11-25 不具合修正：メモを書いて0.5秒以内に「要復習」「大丈夫」などを押すと画面が描き直され、
+     新しい枠が保存前の古い中身（空）を読み込んで「消えた」ように見え、書き足すと本当に消えていた。
+     → live＝問題ごとの最新の中身（枠をまたいで共有）、pend＝まだ保存していない枠。ボタンに触れた瞬間・画面を離れる時にすぐ保存する。 */
+  const live = {}, pend = new Map();
+  function flush() { pend.forEach((f, el) => { try { f(); } catch (e) {} }); }
   const MAXW = 1600, QUAL = 0.85;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const css = `
@@ -6257,8 +6262,11 @@ const MyNote = (() => {
 
   async function mount(el) {
     if (el.dataset.mnOn) return; el.dataset.mnOn = "1";
-    const id = el.dataset.q; let v = { text: "", imgs: [], ts: 0 };
-    try { v = Object.assign(v, await get(id) || {}); } catch (e) {}
+    const id = el.dataset.q; let v = live[id];
+    if (!v) {
+      let d = null; try { d = await get(id); } catch (e) {}
+      v = live[id] || (live[id] = Object.assign({ text: "", imgs: [], ts: 0 }, d || {}));   // 読み込み中に別の枠が作っていればそちらを使う
+    }
     const urls = [];
     const draw = () => {
       urls.forEach(u => URL.revokeObjectURL(u)); urls.length = 0;
@@ -6271,9 +6279,11 @@ const MyNote = (() => {
       /* メモの入力中に、アプリの答えのキー（1〜4・O・X・Enter など）が反応しないようにする */
       ta.addEventListener("keydown", e => e.stopPropagation());
       let tm = null;
-      ta.addEventListener("input", () => { v.text = ta.value; st.textContent = "保存中…"; clearTimeout(tm); tm = setTimeout(save, 500); });
-      ta.addEventListener("blur", () => { if (tm) { clearTimeout(tm); save(); } });
-      async function save() { tm = null; v.ts = Date.now(); try { if (setIdx(id, v)) await put(id, v); else await del(id); st.textContent = "保存しました"; el.classList.toggle("has", !!idx[id]); } catch (e) { st.textContent = "保存できませんでした（空き容量を確認してください）"; } }
+      const now = () => { if (tm) { clearTimeout(tm); v.text = ta.value; save(); } };
+      ta.addEventListener("input", () => { v.text = ta.value; st.textContent = "保存中…"; clearTimeout(tm); tm = setTimeout(save, 500); pend.set(el, now); });
+      ta.addEventListener("compositionend", () => { v.text = ta.value; });
+      ta.addEventListener("blur", now);
+      async function save() { tm = null; pend.delete(el); v.text = ta.value; v.ts = Date.now(); try { if (setIdx(id, v)) await put(id, v); else await del(id); st.textContent = "保存しました"; el.classList.toggle("has", !!idx[id]); } catch (e) { st.textContent = "保存できませんでした（空き容量を確認してください）"; } }
       el.querySelector("input[type=file]").addEventListener("change", async e => {
         const fs = Array.from(e.target.files || []); if (!fs.length) return; st.textContent = "画像を保存中…";
         try { for (const f of fs) v.imgs.push(await shrink(f)); v.text = ta.value; v.ts = Date.now(); setIdx(id, v); await put(id, v); draw(); el.querySelector(".mn-st").textContent = fs.length + "枚の画像を保存しました"; }
@@ -6311,7 +6321,7 @@ const MyNote = (() => {
       /* すでにメモがあるときは、新しい方を残す */
       if (cur && (cur.ts || 0) > (r.ts || 0)) continue;
       const v = { text: r.text || "", imgs, ts: r.ts || Date.now() };
-      if (setIdx(r.id, v)) { await put(r.id, v); n++; }
+      if (setIdx(r.id, v)) { await put(r.id, v); live[r.id] = v; n++; }
     }
     return n;
   }
@@ -6333,6 +6343,9 @@ const MyNote = (() => {
       /* ブラウザに「消さないで」と頼む（ホーム画面のアプリでは通常そのまま残る） */
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
       new MutationObserver(() => scan()).observe(document.body, { childList: true, subtree: true });
+      ["pointerdown", "touchstart", "mousedown"].forEach(t => document.addEventListener(t, e => { if (!(e.target.closest && e.target.closest(".mynote textarea"))) flush(); }, true));
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
+      window.addEventListener("pagehide", flush);
       /* 記録の一覧を IndexedDB から作り直す（localStorage が消えた場合の保険） */
       all().then(rows => { idx = {}; rows.forEach(([k, v]) => setIdx(k, v)); }).catch(() => {});
       scan();
@@ -6496,7 +6509,7 @@ const QNav = (() => {
    予定日は「復習の日」で数えるので、休んだ日の分だけ予定全体が後ろにずれる。SRS.scope(ids) で今ある問題に限る。
    SRS.init(保存名) / SRS.set(id, "ok"|"mid"|"ng") / SRS.grade(id) / SRS.isDue(id) / SRS.dueIds(ids) / SRS.seed(id, ok) */
 const SRS = (() => {
-  const GAP = [1, 3, 7, 14, 30, 60];
+  let GAP = [1, 3, 7, 14, 30, 60];   // SRS.init(保存名, {gap:[…]}) でアプリごとに変えられる
   let KEY = null, D = {}, HOLD = false, C = null, SCOPE = null;
   const css = `
 .review{margin:14px 0;padding:14px 16px;border:2px solid var(--maru,#cf3b2a);border-radius:16px;background:var(--card,#fff)}
@@ -6538,7 +6551,7 @@ const SRS = (() => {
   }
   return {
     GAP,
-    init(key, opt) { KEY = key; HOLD = !!(opt && opt.hold); try { C = HOLD ? JSON.parse(localStorage.getItem(KEY + "-clock") || "null") : null; } catch (e) { C = null; } try { const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st); } catch (e) {} try { D = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { D = {}; } },
+    init(key, opt) { KEY = key; HOLD = !!(opt && opt.hold); if (opt && opt.gap) GAP = opt.gap; try { C = HOLD ? JSON.parse(localStorage.getItem(KEY + "-clock") || "null") : null; } catch (e) { C = null; } try { const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st); } catch (e) {} try { D = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { D = {}; } },
     set,
     scope(ids) { SCOPE = new Set(ids); },
     /* 復習の日（hold でなければ今日）。今日の復習の続きを保存する名前に使う */
@@ -6552,6 +6565,8 @@ const SRS = (() => {
     isDue: id => !!(D[id] && D[id].due <= vt()),
     dueIds(ids) { const t = vt(); return ids.filter(id => D[id] && D[id].due <= t).sort((a, b) => ({ ng: 0, mid: 1, ok: 2 }[D[a].g] - { ng: 0, mid: 1, ok: 2 }[D[b].g]) || D[a].due - D[b].due); },
     /* 明日・1週間以内に予定がある問題の数 */
+    /* 次に出す予定日（hold の「復習の日」で数える） */
+    due: id => D[id] ? D[id].due : 0,
     upcoming(ids) { const t = vt(), t1 = addDays(t, 1), t7 = addDays(t, 7); let a = 0, w = 0; ids.forEach(id => { const r = D[id]; if (!r || r.due <= t) return; if (r.due <= t1) a++; if (r.due <= t7) w++; }); return { tomorrow: a, week: w }; },
     /* 今日つけた評価か */
     today: id => !!(D[id] && day(D[id].t) === day(Date.now())),
@@ -6589,11 +6604,232 @@ const Share = (() => {
     html(title, def, note) {
       T = title; U = def;
       return `<section class="shx"><h2>共有・バックアップ</h2><p>アドレス：<span class="u">${esc(url())}</span></p>
-      <div class="r"><button type="button" class="btn" data-shx="share">共有する</button><button type="button" class="ghost" data-shx="copy">アドレスをコピー</button></div>${note ? `<p>${esc(note)}</p>` : ""}${typeof Edit !== "undefined" ? Edit.tools() : ""}</section>`;
+      <div class="r"><button type="button" class="btn" data-shx="share">共有する</button><button type="button" class="ghost" data-shx="copy">アドレスをコピー</button></div>${note ? `<p>${esc(note)}</p>` : ""}${typeof CloudSync !== "undefined" ? CloudSync.slot() : ""}${typeof Edit !== "undefined" ? Edit.tools() : ""}</section>`;
     }
   };
 })();
 
+/* ---------- 記録の自動保存（iPhoneの外＝GitHub の非公開の保管場所 study-records）2026-12-07 ----------
+   使い方：CloudSync.init({ app:"derm4", prefixes:["derm4-"], notes:"derm4-notes", count: data => 解いた数 })
+           ホームのいちばん下などに CloudSync.slot() を置くと、設定と状態の欄が出る。
+   ・鍵（GitHub の合言葉＝fine-grained token、study-records だけ読み書きできるもの）を1回入れると、
+     記録が変わったら数分ごと・アプリを閉じる時に自動で送る。
+   ・保管場所：<app>/latest.json（最新）、<app>/days/日付.json（日ごと：その日いちばん多く解いた時点）、
+     メモは <app>/notes.json と画像 <app>/img/<ハッシュ>.jpg。
+   ・この端末の記録が空で保管場所に記録があれば、戻すか聞く。
+   ・記録が空のときは送らない（空で上書きしない）。鍵は記録の書き出しや控えには入らない。 */
+const CloudSync = (() => {
+  const REPO = "user-master-k3m9/study-records", API = "https://api.github.com/repos/" + REPO + "/contents/";
+  const TK = "cloudsync-token";
+  let C = null, busy = false, lastSig = null, timer = null, msg = "";
+  const ls = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }, del: k => { try { localStorage.removeItem(k); } catch (e) {} } };
+  const tok = () => ls.get(TK) || "";
+  const stK = () => "cloudsync-st-" + C.app;
+  const st = () => { try { return JSON.parse(ls.get(stK()) || "{}") || {}; } catch (e) { return {}; } };
+  const setSt = o => ls.set(stK(), JSON.stringify(Object.assign(st(), o)));
+  const day = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const b64bytes = u => { let bin = ""; for (let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(bin); };
+  const b64str = s => b64bytes(new TextEncoder().encode(s));
+
+  /* この端末の記録（prefixes で始まる localStorage） */
+  function snap() {
+    const data = {};
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && !k.startsWith("cloudsync-") && C.prefixes.some(p => k.startsWith(p))) data[k] = localStorage.getItem(k); } } catch (e) {}
+    return data;
+  }
+  const solved = data => { try { return C.count(data) || 0; } catch (e) { return 0; } };
+
+  /* GitHub とのやりとり */
+  async function gh(method, path, body, raw) {
+    const h = { Authorization: "Bearer " + tok(), Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json" };
+    if (body) h["Content-Type"] = "application/json";
+    return fetch(API + path.split("/").map(encodeURIComponent).join("/"), { method, headers: h, body: body ? JSON.stringify(body) : undefined, cache: "no-store" });
+  }
+  async function meta(path) { const r = await gh("GET", path); if (r.status === 404) return null; if (!r.ok) throw new Error("GET " + r.status); return r.json(); }
+  async function readJSON(path) { const r = await gh("GET", path, null, true); if (r.status === 404) return null; if (!r.ok) throw new Error("GET " + r.status); return r.json(); }
+  async function put(path, b64, sha) {
+    let r = await gh("PUT", path, { message: C.app + " " + new Date().toLocaleString("ja-JP"), content: b64, sha: sha || undefined });
+    if (r.status === 409 || r.status === 422) { const m = await meta(path); r = await gh("PUT", path, { message: C.app + " " + new Date().toLocaleString("ja-JP"), content: b64, sha: m ? m.sha : undefined }); }
+    if (!r.ok) throw new Error("PUT " + r.status);
+    return (await r.json()).content.sha;
+  }
+
+  /* メモ（MyNote の IndexedDB：store "notes"、値 {text, imgs:[Blob], ts}） */
+  function notesDB() { return new Promise(res => { if (!C.notes) return res(null); try { const r = indexedDB.open(C.notes, 1); r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains("notes")) r.result.createObjectStore("notes"); }; r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch (e) { res(null); } }); }
+  async function notesAll() {
+    const d = await notesDB(); if (!d) return [];
+    return new Promise(res => { try { const s = d.transaction("notes").objectStore("notes"); const a = s.getAllKeys(), b = s.getAll(); let n = 0; const fin = () => { if (++n === 2) res(a.result.map((k, i) => [k, b.result[i]])); }; a.onsuccess = fin; b.onsuccess = fin; a.onerror = b.onerror = () => res([]); } catch (e) { res([]); } });
+  }
+  async function hashBlob(bl) { const u = new Uint8Array(await bl.arrayBuffer()); const h = new Uint8Array(await crypto.subtle.digest("SHA-256", u)); return { u, h: Array.from(h.slice(0, 12)).map(x => x.toString(16).padStart(2, "0")).join("") }; }
+  async function pushNotes() {
+    const rows = await notesAll(); if (!rows.length) return;
+    const sig = rows.map(([k, v]) => k + ":" + ((v && v.ts) || 0) + ":" + ((v && v.imgs) || []).length).join("|");
+    if (st().nsig === sig) return;
+    const upK = "cloudsync-img-" + C.app; let up; try { up = JSON.parse(ls.get(upK) || "{}") || {}; } catch (e) { up = {}; }
+    const out = [];
+    for (const [k, v] of rows) {
+      const hs = [];
+      for (const bl of (v && v.imgs) || []) {
+        try { const { u, h } = await hashBlob(bl); if (!up[h]) { const m = await meta(C.app + "/img/" + h + ".jpg"); if (!m) await put(C.app + "/img/" + h + ".jpg", b64bytes(u)); up[h] = 1; ls.set(upK, JSON.stringify(up)); } hs.push(h); } catch (e) {}
+      }
+      out.push({ id: k, text: (v && v.text) || "", ts: (v && v.ts) || 0, imgs: hs });
+    }
+    const m = await meta(C.app + "/notes.json");
+    await put(C.app + "/notes.json", b64str(JSON.stringify({ app: C.notes, t: Date.now(), notes: out })), m && m.sha);
+    setSt({ nsig: sig });
+  }
+  async function pullNotes() {
+    const j = await readJSON(C.app + "/notes.json"); if (!j || !Array.isArray(j.notes)) return 0;
+    const d = await notesDB(); if (!d) return 0;
+    let n = 0;
+    for (const r of j.notes) {
+      const imgs = [];
+      for (const h of r.imgs || []) { try { const x = await gh("GET", C.app + "/img/" + h + ".jpg", null, true); if (x.ok) imgs.push(new Blob([await x.arrayBuffer()], { type: "image/jpeg" })); } catch (e) {} }
+      const cur = await new Promise(res => { try { const g = d.transaction("notes").objectStore("notes").get(r.id); g.onsuccess = () => res(g.result); g.onerror = () => res(null); } catch (e) { res(null); } });
+      if (cur && (cur.ts || 0) >= (r.ts || 0)) continue;
+      await new Promise(res => { try { const t = d.transaction("notes", "readwrite"); t.objectStore("notes").put({ text: r.text || "", imgs, ts: r.ts || Date.now() }, r.id); t.oncomplete = res; t.onerror = res; } catch (e) { res(); } });
+      n++;
+    }
+    return n;
+  }
+
+  /* 送る */
+  async function push(force) {
+    if (!C || !tok() || busy || !navigator.onLine) return;
+    const data = snap(), n = solved(data); if (!n) return;   // 空の記録は送らない
+    let extra = null; if (C.dump) { try { extra = await C.dump(); } catch (e) {} }   // localStorage の外の記録（アプリが渡す）
+    const body = JSON.stringify(data) + (extra ? JSON.stringify(extra) : "");
+    if (!force && body === lastSig) { try { await pushNotes(); } catch (e) {} return; }
+    busy = true;
+    try {
+      const doc = b64str(JSON.stringify({ app: C.app, t: Date.now(), n, data, extra }));
+      const s = st();
+      let sha = s.sha;
+      if (!sha) { const m = await meta(C.app + "/latest.json"); sha = m && m.sha; }
+      sha = await put(C.app + "/latest.json", doc, sha);
+      const dk = C.app + "/days/" + day() + ".json";
+      let dsha = s.dday === day() ? s.dsha : null, dn = s.dday === day() ? s.dn || 0 : 0;
+      if (s.dday !== day()) { const m = await meta(dk); dsha = m && m.sha; if (m) { const j = await readJSON(dk); dn = (j && j.n) || 0; } }
+      if (n >= dn) { dsha = await put(dk, doc, dsha); dn = n; }   // 日ごとの控えは、その日いちばん多く解いた時点を残す
+      lastSig = body; setSt({ sha, dday: day(), dsha, dn, ok: Date.now(), n, err: "" }); msg = "";
+      try { await pushNotes(); } catch (e) {}
+    } catch (e) {
+      const em = String(e.message || e); setSt({ err: em, sha: null });
+      msg = /401|403/.test(em) ? "鍵が使えません（期限切れ・入力ちがい・study-records を選んでいない）" : "送れませんでした（電波など）。あとで自動でもう一度送ります";
+    }
+    busy = false; draw();
+  }
+
+  /* 戻す */
+  async function pull(ask) {
+    const j = await readJSON(C.app + "/latest.json");
+    if (!j || !j.data || !j.n) { msg = "保管場所にまだ記録がありません"; draw(); return false; }
+    if (ask && !confirm("保管場所に " + new Date(j.t).toLocaleString("ja-JP") + " の記録（" + j.n + "問ぶん）があります。この端末に戻しますか？")) return false;
+    try { Object.keys(snap()).forEach(k => { if (!(k in j.data)) ls.del(k); }); Object.keys(j.data).forEach(k => ls.set(k, j.data[k])); } catch (e) { return false; }
+    try { await pullNotes(); } catch (e) {}
+    if (C.load && j.extra) { try { await C.load(j.extra); } catch (e) {} }
+    lastSig = null; setSt({ ok: Date.now(), n: j.n });
+    alert("記録（" + j.n + "問ぶん）を戻しました。"); location.reload(); return true;
+  }
+
+  /* 設定と状態の欄 */
+  const css = ".cloudsync{margin:12px 0;padding:14px 16px;border-radius:14px;border:2px solid var(--line,#ddd);background:var(--card,var(--surface,transparent));color:inherit;font-size:14px;line-height:1.6}.cloudsync.on{border-color:#2e8b57}.cloudsync.warn{border-color:#f0a040}.cloudsync b{font-size:15px}.cloudsync p{margin:6px 0}.cloudsync input{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line,#ccc);border-radius:10px;margin:6px 0;background:var(--paper,transparent);color:inherit}.cloudsync .cs-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.cloudsync button{font:inherit;font-size:14px;padding:8px 12px;border-radius:10px;border:1px solid var(--acc,#7a3b6e);background:transparent;color:var(--acc,#7a3b6e);font-weight:700;cursor:pointer}.cloudsync button.main{background:var(--acc,#7a3b6e);color:#fff}.cloudsync small{color:var(--muted,#777)}.cloudsync ol{margin:4px 0 4px 1.2em;padding:0}";
+  function html() {
+    const s = st(), t = tok();
+    if (!t) return `<b>☁️ 記録の自動保存：まだ設定していません</b>
+<p>鍵を1回入れると、解いた記録とメモが自動でiPhoneの外（GitHub の非公開の保管場所）に保存されます。iPhoneを替えても、記録が消えても戻せます。</p>
+<input type="password" autocomplete="off" placeholder="鍵（github_pat_ で始まる長い文字）を貼り付け" data-cs="tk">
+<div class="cs-row"><button type="button" class="main" data-cs="save">鍵を入れて始める</button></div>${msg ? `<p><small>${esc(msg)}</small></p>` : ""}`;
+    const ago = s.ok ? new Date(s.ok).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+    return `<b>☁️ 記録の自動保存：オン</b>
+<p>${s.ok ? `最後に保存：${ago}（${s.n || 0}問ぶん）` : "まだ送っていません（1問解くと送ります）"}${msg ? `<br><small>${esc(msg)}</small>` : ""}</p>
+<div class="cs-row"><button type="button" data-cs="now">今すぐ保存</button><button type="button" data-cs="pull">保管場所から戻す</button><button type="button" data-cs="off">鍵を外す</button></div>`;
+  }
+  function draw() { document.querySelectorAll(".cloudsync").forEach(el => { el.className = "cloudsync" + (tok() ? (msg && st().err ? " warn" : " on") : " warn"); el.innerHTML = html(); el.setAttribute("data-cs-on", "1"); }); }
+  async function onClick(e) {
+    const b = e.target.closest && e.target.closest("[data-cs]"); if (!b || b.tagName === "INPUT") return;
+    e.preventDefault(); e.stopPropagation();
+    const a = b.getAttribute("data-cs"), box = b.closest(".cloudsync");
+    if (a === "save") {
+      const v = (box.querySelector("[data-cs=tk]").value || "").trim(); if (!v) return;
+      ls.set(TK, v); msg = "確認しています…"; draw();
+      try { const r = await gh("GET", ""); if (!r.ok) throw new Error(r.status); } catch (err) { ls.del(TK); msg = "この鍵では保管場所に入れませんでした。作り方の手順を確かめてください"; draw(); return; }
+      msg = ""; setSt({ sha: null });
+      const here = solved(snap());
+      if (!here) { const j = await readJSON(C.app + "/latest.json").catch(() => null); if (j && j.n) { await pull(true); return; } }
+      await push(true); if (!st().ok) { msg = "鍵を入れました。1問解くと保存が始まります"; draw(); }
+    } else if (a === "now") { msg = "保存しています…"; draw(); await push(true); if (!msg) { msg = "保存しました"; draw(); } }
+    else if (a === "pull") { await pull(true); }
+    else if (a === "off") { if (confirm("この端末から鍵を外します（保管場所の記録は消えません）。")) { ls.del(TK); msg = ""; draw(); } }
+  }
+
+  async function init(cfg) {
+    C = cfg;
+    try { const s = document.createElement("style"); s.textContent = css; document.head.appendChild(s); } catch (e) {}
+    document.addEventListener("click", onClick, true);
+    new MutationObserver(() => { if (document.querySelector(".cloudsync:not([data-cs-on])")) draw(); }).observe(document.body, { childList: true, subtree: true });
+    draw();
+    timer = setInterval(() => push(), 3 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") push(); });
+    window.addEventListener("pagehide", () => push());
+    window.addEventListener("online", () => push());
+    if (!tok()) return;
+    /* 起動時：この端末が空で保管場所に記録があれば聞く（端末内の控えから戻す RecGuard を先に待つ） */
+    setTimeout(async () => {
+      if (!solved(snap())) { try { await pull(true); } catch (e) {} return; }
+      push();
+    }, 2500);
+  }
+  /* 3日以内に保存できていれば true（RecGuard の「ファイルに保存しましょう」を出さない） */
+  const ok = () => { try { return !!(C && tok() && st().ok && Date.now() - st().ok < 3 * 864e5); } catch (e) { return false; } };
+  const slot = () => `<div class="cloudsync"></div>`;
+  /* よくある形の「解いた数」：main の res（または t）の数＋extra の保存があれば1ずつ */
+  const countOf = (main, extra) => d => { let n = 0; try { const s = JSON.parse(d[main] || "null"); if (s && s.res) n += Object.keys(s.res).length; else if (s && s.t) n += Object.keys(s.t).length; else if (s) n += 1; } catch (e) {} (extra || []).forEach(k => { if (d[k]) n += 1; }); return n; };
+  return { init, slot, ok, push, countOf };
+})();
+
+/* 周回ごとの○△×（1周目・2周目…・現在）。記録は各問題の res[id].h = [[g, 時刻], ...]、res[id].ho = 古くて消した周の数
+   g は "ok" | "mid" | "ng"。10分以内の付け直しは同じ周として上書き。時刻0＝この仕組みより前の記録（日付不明） */
+var Rounds = (function () {
+  const MAX = 12, MERGE = 10 * 60 * 1000;
+  const prevG = r => r ? (r.g || (r.ok === true ? "ok" : r.ok === false ? "ng" : "")) : "";
+  function next(r, g) {
+    let h = r && Array.isArray(r.h) ? r.h.map(e => e.slice()) : [];
+    let ho = r && r.ho || 0;
+    if (!h.length && prevG(r)) h.push([prevG(r), 0]);
+    const now = Date.now(), last = h[h.length - 1];
+    if (last && last[1] && now - last[1] < MERGE) { last[0] = g; last[1] = now; }
+    else h.push([g, now]);
+    if (h.length > MAX) { ho += h.length - MAX; h = h.slice(h.length - MAX); }
+    return { h, ho };
+  }
+  const SYM = { ok: "○", mid: "△", ng: "×" };
+  const md = t => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate(); };
+  function html(r) {
+    if (!r) return "";
+    let h = Array.isArray(r.h) && r.h.length ? r.h : (prevG(r) ? [[prevG(r), 0]] : []);
+    if (!h.length) return "";
+    const ho = r.ho || 0;
+    return `<div class="rounds" aria-label="周回ごとの記録"><span class="rd-t">周回の記録</span>${h.map((e, i) => {
+      const last = i === h.length - 1, lab = last ? "現在" : (ho + i + 1) + "周目";
+      return `<span class="rd ${e[0]}"><b>${SYM[e[0]] || "－"}</b><small>${lab}${e[1] ? "・" + md(e[1]) : "・以前"}</small></span>`;
+    }).join("")}</div>`;
+  }
+  if (typeof document !== "undefined" && !document.getElementById("rounds-css")) {
+    const st = document.createElement("style"); st.id = "rounds-css";
+    st.textContent = `.rounds{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0;font-size:.85em}
+.rounds .rd-t{opacity:.75;margin-right:2px}
+.rounds .rd{display:inline-flex;flex-direction:column;align-items:center;min-width:3.4em;padding:3px 6px;border-radius:8px;border:1px solid rgba(128,128,128,.35);line-height:1.2}
+.rounds .rd b{font-size:1.15em}
+.rounds .rd small{font-size:.75em;opacity:.8;white-space:nowrap}
+.rounds .rd.ok b{color:#1a8f4a}.rounds .rd.mid b{color:#c98500}.rounds .rd.ng b{color:#d0342c}`;
+    (document.head || document.documentElement).appendChild(st);
+  }
+  return { next, html };
+})();
+
+CloudSync.init({ app: "takken", prefixes: ["takken-ox-"], notes: "takken-ox-notes", count: CloudSync.countOf("takken-ox-v1") });
 /* 解説を自分で編集：Edit.init("保存キー")、Edit.box(問題id, 元の解説HTML, "見出しの後ろに出す名前") */
 const Edit = (() => {
   let K = "quiz-edits", ED = {};
@@ -6665,7 +6901,7 @@ const DAY=864e5;
    正解を重ねるほど、次に出すまでの間隔を長くする：1日→3日→7日→21日 */
 const GAP=[0,1,3,7,21];
 function rec(id){const r=store.res[id];if(!r)return null;if(r.st===undefined){r.st=r.ok?1:0;r.t=r.t||0}return r}
-function mark(id,ok){const r=rec(id)||{n:0,st:0,t:0};r.n=(r.n||0)+1;r.ok=ok;r.st=ok?Math.min((r.st||0)+1,4):0;r.t=Date.now();store.res[id]=r;SRS.set(id,ok?"ok":"ng")}
+function mark(id,ok){const r=rec(id)||{n:0,st:0,t:0};Object.assign(r,Rounds.next(rec(id),ok?"ok":"ng"));r.n=(r.n||0)+1;r.ok=ok;r.st=ok?Math.min((r.st||0)+1,4):0;r.t=Date.now();store.res[id]=r;SRS.set(id,ok?"ok":"ng")}
 /* 復習の予定はエビングハウスの忘却曲線（共通部品 srs.js）：×・△は翌日、○は翌日→3日後→1週間後→2週間後→1か月後→2か月後 */
 SRS.init("takken-ox-srs");
 (()=>{const d0=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()},td=d0(Date.now());
@@ -6685,7 +6921,7 @@ function clearIds(ids,keys){const set=new Set(ids);ids.forEach(id=>{delete store
   Object.values(store.ses).forEach(v=>unsolveIn(v,set,false));
   if(S.view==="quiz"){unsolveIn(S,set,false);if(set.has(S.list[S.i]))S.picked=null;S.sel=[];saveSes()}save()}
 const ASK="\n\n本当に消しますか？";
-function rate(id,g){SRS.set(id,g);const r=rec(id)||{n:0,st:0,t:0};r.n=r.n||1;r.ok=g==="ok";if(!r.ok)r.st=0;else if(!r.st)r.st=1;r.t=Date.now();store.res[id]=r;save()}
+function rate(id,g){SRS.set(id,g);const r=rec(id)||{n:0,st:0,t:0};Object.assign(r,Rounds.next(rec(id),g));r.n=r.n||1;r.ok=g==="ok";if(!r.ok)r.st=0;else if(!r.st)r.st=1;r.t=Date.now();store.res[id]=r;save()}
 const markOf=(id,answered)=>answered||SRS.today(id)?SRS.grade(id):"";
 const reviewKey=()=>{const d=new Date();return "review:"+d.getFullYear()+"-"+(d.getMonth()+1)+"-"+d.getDate()};
 const mastered=id=>{const r=rec(id);return !!(r&&r.ok&&r.st>=2)};
@@ -6741,7 +6977,7 @@ function reviewHtml(){
 }
 function selfMarkHtml(id){
   const g=SRS.grade(id),lab={ok:"○ できた",mid:"△ あいまい",ng:"× まちがい"};
-  return `<div class="selfmark" role="group" aria-label="この問題の評価"><span>この問題の評価</span>${["ok","mid","ng"].map(k=>`<button type="button" class="smk ${k} ${g===k?"on":""}" data-act="smark" data-g="${k}" aria-pressed="${g===k}">${lab[k]}</button>`).join("")}<small>次は${SRS.nextLabel(id)}の「今日の復習」に出ます（○を続けるほど間隔がのびます）</small></div>`;
+  return `<div class="selfmark" role="group" aria-label="この問題の評価"><span>この問題の評価</span>${["ok","mid","ng"].map(k=>`<button type="button" class="smk ${k} ${g===k?"on":""}" data-act="smark" data-g="${k}" aria-pressed="${g===k}">${lab[k]}</button>`).join("")}<small>次は${SRS.nextLabel(id)}の「今日の復習」に出ます（○を続けるほど間隔がのびます）</small></div>${Rounds.html(store.res[id])}`;
 }
 /* ---------- 基本から順に（基礎→標準→合格レベル→過去問、8割で次へ） ---------- */
 const lvAll=l=>Q.filter(q=>q.lv===l);
