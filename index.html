@@ -6401,6 +6401,9 @@ const QNav = (() => {
 .qn-item .st.ok{color:var(--maru,#cf3b2a)}
 .qn-item .st.ng{color:var(--batsu,#46566a)}
 .qn-item .st.no{color:var(--line,#bbb)}
+.qn-item .tx2{display:flex;flex-direction:column;min-width:0;gap:2px}
+.qn-item .rl{font-size:11px;color:var(--muted,#666);font-weight:700;letter-spacing:.02em}
+.qn-item .rl .ok{color:var(--maru,#cf3b2a)}.qn-item .rl .mid{color:var(--sankaku,#d08a12)}.qn-item .rl .ng{color:var(--batsu,#46566a)}
 .qn-item .tx{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .qn-legend{display:flex;gap:12px;font-size:12px;color:var(--muted,#666);padding:6px 16px 0}`;
 
@@ -6453,11 +6456,12 @@ const QNav = (() => {
     const ok = cnt("ok"), mid = cnt("mid"), ng = cnt("ng"), canMark = !!OPT.mark;
     const rows = Array.from({ length: st.n }, (_, k) => {
       const s = st.status[k] || "";
-      const item = `<button type="button" class="qn-item ${!canMark && k === st.cur ? "cur" : ""}" data-k="${k}"><span class="no">${k + 1}</span><span class="st ${s || "no"}">${SYM[s] || "－"}</span><span class="tx">${esc(plain(st.text(k)).slice(0, 80))}</span></button>`;
+      const rd = st.rounds ? st.rounds(k) : "";
+      const item = `<button type="button" class="qn-item ${!canMark && k === st.cur ? "cur" : ""}" data-k="${k}"><span class="no">${k + 1}</span><span class="st ${s || "no"}">${SYM[s] || "－"}</span><span class="tx2"><span class="tx">${esc(plain(st.text(k)).slice(0, 80))}</span>${rd ? `<span class="rl">${rd}</span>` : ""}</span></button>`;
       if (!canMark) return item;
-      return `<div class="qn-row ${k === st.cur ? "cur" : ""}">${item}<span class="qn-marks" role="group" aria-label="${k + 1}問目の評価">${["ok", "mid", "ng"].map(g => `<button type="button" class="qn-mk ${g} ${s === g ? "on" : ""}" data-k="${k}" data-g="${g}" aria-pressed="${s === g}" aria-label="${k + 1}問目を${{ ok: "○（できた）", mid: "△（あいまい）", ng: "×（まちがい）" }[g]}にする">${SYM[g]}</button>`).join("")}</span></div>`;
+      return `<div class="qn-row ${k === st.cur ? "cur" : ""}">${item}<span class="qn-marks" role="group" aria-label="${k + 1}問目の評価">${["ok", "mid", "ng"].map(g => `<button type="button" class="qn-mk ${g} ${s === g ? "on" : ""}" data-k="${k}" data-g="${g}" aria-pressed="${s === g}" aria-label="${k + 1}問目を${s === g && OPT.unmark ? "まだ解いていない状態に戻す" : { ok: "○（できた）", mid: "△（あいまい）", ng: "×（まちがい）" }[g] + "にする"}">${SYM[g]}</button>`).join("")}</span></div>`;
     }).join("");
-    return `<div class="qn-panel"><div class="qn-head"><div><b>問題の一覧（全${st.n}問）</b><small>○ ${ok}・△ ${mid}・× ${ng}・まだ ${st.n - ok - mid - ng}　${canMark ? "問題文をタップで移動、右の○△×で評価を変更" : "タップでその問題へ"}</small></div><button type="button" class="qn-close" aria-label="閉じる">×</button></div>
+    return `<div class="qn-panel"><div class="qn-head"><div><b>問題の一覧（全${st.n}問）</b><small>○ ${ok}・△ ${mid}・× ${ng}・まだ ${st.n - ok - mid - ng}　${canMark ? (OPT.unmark ? "問題文をタップで移動。右の○△×：押すと解いたことになり、色の付いた印をもう一度押すと解いた記録が消えます" : "問題文をタップで移動、右の○△×で評価を変更") : "タップでその問題へ"}</small></div><button type="button" class="qn-close" aria-label="閉じる">×</button></div>
       <div class="qn-legend"><span><b style="color:var(--maru,#cf3b2a)">○</b> できた</span><span><b style="color:var(--sankaku,#d08a12)">△</b> あいまい</span><span><b style="color:var(--batsu,#46566a)">×</b> まちがい</span><span><b style="color:var(--line,#bbb)">－</b> まだ</span></div>
       ${canMark ? `<div class="qn-legend" style="padding-top:2px">評価に合わせて、ホームの「今日の復習」に出ます（×・△は明日。○は明日→3日後→1週間後→2週間後→1か月後と間隔をのばす）。</div>` : ""}
       <div class="qn-list">${rows}</div></div>`;
@@ -6471,7 +6475,8 @@ const QNav = (() => {
       const m = e.target.closest(".qn-mk");
       if (m) {
         const k = +m.dataset.k, g = m.dataset.g;
-        OPT.mark(k, g);
+        const cur = (status() || st).status[k] || "";
+        if (cur === g && OPT.unmark) OPT.unmark(k); else OPT.mark(k, g);
         /* 一覧を開いたまま、行の表示と見出しの数を更新する（スクロール位置は保つ） */
         const ns = status(); if (!ns) return;
         const list = sheet.querySelector(".qn-list"), top = list ? list.scrollTop : 0;
@@ -6816,6 +6821,21 @@ var Rounds = (function () {
       return `<span class="rd ${e[0]}"><b>${SYM[e[0]] || "－"}</b><small>${lab}${e[1] ? "・" + md(e[1]) : "・以前"}</small></span>`;
     }).join("")}</div>`;
   }
+  /* 一覧の行に付ける短い記録（例：1周目× 2周目○） */
+  function line(r) {
+    const h = r && Array.isArray(r.h) && r.h.length ? r.h : (prevG(r) ? [[prevG(r), 0]] : []);
+    if (!h.length) return "";
+    const ho = r.ho || 0;
+    return h.map((e, i) => `${ho + i + 1}周目<span class="${e[0]}">${SYM[e[0]] || "－"}</span>`).join(" ");
+  }
+  /* 問題の上に出す記録（例：［2周目 ○］ 1周目 ×）。いちばん新しい周を大きく */
+  function top(r) {
+    const h = r && Array.isArray(r.h) && r.h.length ? r.h : (prevG(r) ? [[prevG(r), 0]] : []);
+    if (!h.length) return "";
+    const ho = r.ho || 0, n = h.length, L = h[n - 1];
+    const old = h.slice(0, -1).map((e, i) => `<span class="rt-o ${e[0]}">${ho + i + 1}周目 ${SYM[e[0]] || "－"}</span>`).reverse().join("");
+    return `<div class="rtop" aria-label="この問題の記録"><span class="rt-l ${L[0]}">${ho + n}周目 <b>${SYM[L[0]] || "－"}</b>${L[1] ? `<small>${md(L[1])}</small>` : ""}</span>${old}</div>`;
+  }
   if (typeof document !== "undefined" && !document.getElementById("rounds-css")) {
     const st = document.createElement("style"); st.id = "rounds-css";
     st.textContent = `.rounds{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0;font-size:.85em}
@@ -6823,10 +6843,16 @@ var Rounds = (function () {
 .rounds .rd{display:inline-flex;flex-direction:column;align-items:center;min-width:3.4em;padding:3px 6px;border-radius:8px;border:1px solid rgba(128,128,128,.35);line-height:1.2}
 .rounds .rd b{font-size:1.15em}
 .rounds .rd small{font-size:.75em;opacity:.8;white-space:nowrap}
-.rounds .rd.ok b{color:#1a8f4a}.rounds .rd.mid b{color:#c98500}.rounds .rd.ng b{color:#d0342c}`;
+.rounds .rd.ok b,.rtop .ok b,.rtop .rt-o.ok{color:var(--maru,#cf3b2a)}.rounds .rd.mid b,.rtop .mid b,.rtop .rt-o.mid{color:var(--sankaku,#d08a12)}.rounds .rd.ng b,.rtop .ng b,.rtop .rt-o.ng{color:var(--batsu,#46566a)}
+.rtop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 8px}
+.rtop .rt-l{display:inline-flex;align-items:baseline;gap:4px;font-weight:800;font-size:15px;padding:3px 12px;border-radius:999px;border:2px solid currentColor}
+.rtop .rt-l b{font-size:20px;line-height:1}
+.rtop .rt-l small{font-size:11px;font-weight:600;opacity:.75}
+.rtop .rt-l.ok{color:var(--maru,#cf3b2a)}.rtop .rt-l.mid{color:var(--sankaku,#d08a12)}.rtop .rt-l.ng{color:var(--batsu,#46566a)}
+.rtop .rt-o{font-size:12px;font-weight:700;opacity:.85}`;
     (document.head || document.documentElement).appendChild(st);
   }
-  return { next, html };
+  return { next, html, line, top };
 })();
 
 CloudSync.init({ app: "takken", prefixes: ["takken-ox-"], notes: "takken-ox-notes", count: CloudSync.countOf("takken-ox-v1") });
@@ -6947,9 +6973,11 @@ function estimate(){let s=0;ORDER.forEach(k=>{const st=stat(setOf(k));s+=st.n?st
 const app=document.getElementById("app");
 MyNote.init("takken-ox-notes");
 /* 進み具合のバーで問題を移動・長押しで一覧（共通部品 qnav.js） */
+let JP=null,LASTK=null;  /* 今この画面で答えた問題だけ解説を開く */
 QNav.init({
-  state:()=>S.view==="quiz"?{n:S.list.length,cur:S.i,status:S.list.map((id,k)=>{const ans=!(S.picks[k]===undefined||S.picks[k]===null);return markOf(id,ans)||(!ans?"":(S.picks[k]===QI[id].a?"ok":"ng"))}),text:k=>QI[S.list[k]].q}:null,
+  state:()=>S.view==="quiz"?{n:S.list.length,cur:S.i,status:S.list.map((id,k)=>{const rr=store.res[id];if(rr&&!S.mockx){const g=(rr.h&&rr.h.length?rr.h[rr.h.length-1][0]:"")||SRS.grade(id)||(rr.ok?"ok":"ng");return g};const ans=!(S.picks[k]===undefined||S.picks[k]===null);return markOf(id,ans)||(!ans?"":(S.picks[k]===QI[id].a?"ok":"ng"))}),rounds:k=>Rounds.line(store.res[S.list[k]]),text:k=>QI[S.list[k]].q}:null,
   mark:(k,g)=>{rate(S.list[k],g);render()},
+  unmark:k=>{const id=S.list[k];delete store.res[id];SRS.del([id]);if(S.picks)S.picks[k]=undefined;if(k===S.i)S.picked=null;S.results=(S.results||[]).filter(r=>r.id!==id);saveSes();save();render()},
   jump:k=>{S.i=k;S.picked=S.picks[k]!==undefined&&S.picks[k]!==null?S.picks[k]:null;saveSes();render();window.scrollTo(0,0)}
 });
 let S={view:"home",list:[],i:0,picked:null,picks:[],results:[],label:"",from:null,key:null};
@@ -7149,12 +7177,14 @@ const srcName=src=>{const m=/^R(\d+)-(\d+)$/.exec(src||"");return m?`令和${m[1
 function srcHtml(q){if(!q.src)return"";const p=PXI["px-"+q.src.replace("-","-")];return `<p class="srcnote">過去問（${srcName(q.src)}）で出た論点です。${p?`<button type="button" class="ghost sm" data-act="pxone" data-id="${p.id}">その年の4択を解く</button>`:""}</p>`}
 function quiz(){
   const q=QI[S.list[S.i]];const f=FIELDS[q.c];const answered=S.picked!==null;
+  { const _k = S.i + ":" + S.list[S.i]; if (_k !== LASTK) { JP = null; LASTK = _k; } }
   const ok=answered&&(S.picked===q.a);
   let out=header()+`<div class="qhead" style="--fc:${f.color}"><span class="fl">${f.name}</span><span class="chip l${Math.min(q.lv,3)}">${LV[q.lv].name}</span><span class="hi" title="本番でよく出る度合い">${stars(q.hi)}</span><span class="n">${S.i+1} / ${S.list.length}</span></div>
   <div class="meter" aria-hidden="true"><i style="width:${(S.i+(answered?1:0))/S.list.length*100}%;background:${f.color}"></i></div>
   <div class="qtools">${S.i>0?`<button class="ghost back" data-act="prev">← 前の問題</button>`:"<span></span>"}${S.key&&(S.i>0||answered)?`<button class="ghost" data-act="restart">このセットを最初からやり直す</button>`:""}</div>
   <article class="qcard" style="--fc:${f.color}">
     <div class="qno">${S.label}　${q.mc?`4つから選ぶ（${PXY[q.y].name} 問${q.n}と同じ論点）`:"○か×か？"}${answered&&S.i+1<S.list.length&&S.picks[S.i+1]!==undefined?`<span class="seen">（解き終わった問題を見ています）</span>`:""}</div>
+    ${Rounds.top(store.res[q.id])}
     <div class="qtext">${q.q}</div>
     ${q.mc?`${q.st?`<ol class="stl kana">${q.st.map((t,i)=>`<li${answered?` class="${/^○/.test(q.stw[i])?"st":"sf"}"`:""}><span class="tx">${t}${answered?`<b class="tv">${q.stw[i]}</b>`:""}</span></li>`).join("")}</ol>`:""}<div class="opts pxopts">${q.ch.map((c,i)=>`<button class="opt ${answered?(i===q.a?"right":(i===S.picked?"wrongpick":"dim")):""}" data-act="mpick" data-v="${i}" ${answered?"disabled":""}><b>${i+1}</b><span>${c}</span></button>`).join("")}</div>`:`<div class="choices">
       <button class="choice o ${answered?(S.picked===true?"picked":"dim"):""}" data-act="pick" data-v="1" ${answered?"disabled":""}><span class="mk">○</span><span class="lb">正しい</span></button>
@@ -7163,7 +7193,7 @@ function quiz(){
   if(!answered){out+=`<div class="kbd">キーボードなら ${q.mc?"1〜4":"O / X"} で答えられます</div>${MyNote.slot(q.id)}</article>`;app.innerHTML=out;return}
   const r=rec(q.id);const nextTxt=ok?`次は${SRS.nextLabel(q.id)}の復習にもう一度出します`:"まちがえた問題は、明日の復習にもう一度出します";
   out+=`<div class="verdict ${ok?"ok":"ng"}" role="status"><span class="big">${ok?"○":"×"}</span><div><h3>${ok?"正解！":"ざんねん"}</h3><p>${q.mc?`正解は「<b>${q.a+1}</b>」です。`:`この文は「<b>${q.a?"○ 正しい":"× まちがい"}</b>」です。`}${nextTxt}</p></div></div>
-    <div class="exp">
+    ${JP!==S.i+":"+q.id?`<div class="qnav"><button class="btn sub" data-act="unfold">解説を開く</button></div>`:""}<div class="exp"${JP!==S.i+":"+q.id?' style="display:none"':""}>
       <div class="corebox"><span class="lbl">ここだけ読めば大丈夫</span>${q.pt}${kotobaHtml(q.pt+(q.ng||""))}</div>
       ${q.mc?`<ol class="pxwhy">${q.why.map((w,i)=>w==="×"?"":`<li class="${i===q.a?"r":""}"><span class="no">${i+1}</span><span>${w}</span></li>`).join("")}</ol>`:""}
       ${!q.mc&&!q.a&&q.ng?`<div class="ngbox"><span class="lbl">どこがちがう</span>${q.ng}</div>`:""}
@@ -7286,7 +7316,7 @@ function examEnd(){
   </section>`;
 }
 
-function render(){({home,quiz,end,exam:examView,exend:examEnd,px:pxView,pxend:pxEnd})[S.view]();if(S.view==="quiz")resetBar()}
+function render(){ if (S.view !== "quiz") LASTK = null;({home,quiz,end,exam:examView,exend:examEnd,px:pxView,pxend:pxEnd})[S.view]();if(S.view==="quiz")resetBar()}
 const QI_=id=>QI[id],FKEY=q=>q.c;
 const SCOPE=id=>!!QI[id],SPH="例：35条書面、クーリング・オフ、建ぺい率";
 /* 文字検索：問題文・選択肢・解説・ポイントから探す（ひらがな/カタカナ・全角/半角・大文字/小文字を区別しない） */
@@ -7309,7 +7339,7 @@ function resetBar(){const q=QI_(S.list[S.i]);if(!q)return;const c=FKEY(q),f=FIEL
 
 function pick(v){
   if(S.picked!==null)return;
-  const q=QI[S.list[S.i]];S.picked=v;S.picks[S.i]=v;
+  const q=QI[S.list[S.i]];S.picked=v;S.picks[S.i]=v;JP=S.i+":"+q.id;
   const ok=v===q.a;mark(q.id,ok);S.results.push({id:q.id,ok});saveSes();save();
   render();
   const v2=document.querySelector(".verdict");if(v2)v2.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
@@ -7323,6 +7353,7 @@ app.addEventListener("click",e=>{
   if(a==="home"){S.view="home";render();window.scrollTo(0,0)}
   else if(a==="review"){const k=reviewKey();Object.keys(store.ses).forEach(x=>{if(x.startsWith("review:")&&x!==k)delete store.ses[x]});resumeOr(k,()=>SRS.dueIds(Q.map(q=>q.id)),"今日の復習")}
   else if(a==="smark"){rate(S.list[S.i],b.dataset.g);render()}
+  else if(a==="unfold"){JP=S.i+":"+S.list[S.i];render()}
   else if(a==="today"){const k=todayKey();Object.keys(store.ses).forEach(x=>{if(x.startsWith("today")&&x!==k)delete store.ses[x]});resumeOr(k,todayList,"今日のおすすめ")}
   else if(a==="lv"){const c=b.dataset.c,l=+b.dataset.lv;resumeOr(c+":"+l,()=>setOf(c,l).map(q=>q.id),FIELDS[c].name+"・"+LV[l].name,{c,lv:l})}
   else if(a==="mock"){resumeOr("mock",mock,"○×で本番の配分50問")}
