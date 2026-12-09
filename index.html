@@ -6405,6 +6405,21 @@ const QNav = (() => {
 .qn-item .rl{font-size:11px;color:var(--muted,#666);font-weight:700;letter-spacing:.02em}
 .qn-item .rl .ok{color:var(--maru,#cf3b2a)}.qn-item .rl .mid{color:var(--sankaku,#d08a12)}.qn-item .rl .ng{color:var(--batsu,#46566a)}
 .qn-item .tx{overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.qn-tw{padding:0 0 16px;overflow:auto}
+.qn-tbl{border-collapse:separate;border-spacing:0;font-size:13px;min-width:100%}
+.qn-tbl th,.qn-tbl td{border-bottom:1px solid var(--line,#eee);padding:6px 6px;vertical-align:middle;background:var(--card,#fff);white-space:nowrap}
+.qn-tbl thead th{position:sticky;top:0;z-index:2;font-size:11px;color:var(--muted,#666);font-weight:700;text-align:center}
+.qn-tbl .c-no{position:sticky;left:0;z-index:1;width:30px;min-width:30px;text-align:center;font-weight:700;color:var(--muted,#666);font-variant-numeric:tabular-nums}
+.qn-tbl .c-q{position:sticky;left:30px;z-index:1;width:150px;min-width:150px;max-width:150px;white-space:normal;border-right:1px solid var(--line,#ddd)}
+.qn-tbl thead .c-no,.qn-tbl thead .c-q{z-index:3}
+.qn-tbl .qn-item.qn-q .qt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.qn-tbl .qn-item.qn-q{display:block;padding:2px 0;border:0;font-size:12.5px;line-height:1.45;text-align:left;background:transparent;width:100%}
+.qn-tbl .c-mk{padding:4px}
+.qn-tbl .c-rd{min-width:52px;text-align:center;line-height:1.15}
+.qn-tbl td.c-rd b{display:block;font-size:18px;font-weight:900}
+.qn-tbl td.c-rd small{font-size:10px;color:var(--muted,#666)}
+.qn-tbl td.c-rd.ok b{color:var(--maru,#cf3b2a)}.qn-tbl td.c-rd.mid b{color:var(--sankaku,#d08a12)}.qn-tbl td.c-rd.ng b{color:var(--batsu,#46566a)}
+.qn-tbl tr.cur td{background:var(--acc-soft,#e1efeb)}
 .qn-legend{display:flex;gap:12px;font-size:12px;color:var(--muted,#666);padding:6px 16px 0}`;
 
   function status() { try { return OPT && OPT.state(); } catch (e) { return null; } }
@@ -6451,7 +6466,25 @@ const QNav = (() => {
 
   function close() { if (sheet) { sheet.remove(); sheet = null; document.body.style.overflow = ""; } }
   const SYM = { ok: "○", mid: "△", ng: "×" };
+  /* 周回の表：問題・今の評価（○△×ボタン）・1周目・2周目…の欄を横に並べ、右へスクロールできる */
+  const md = t => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate(); };
+  function tableHtml(st) {
+    const cnt = g => st.status.filter(s => s === g).length;
+    const ok = cnt("ok"), mid = cnt("mid"), ng = cnt("ng"), canMark = !!OPT.mark;
+    const H = Array.from({ length: st.n }, (_, k) => { try { return st.hist(k) || null; } catch (e) { return null; } });
+    let cols = 3; H.forEach(r => { if (r && Array.isArray(r.h)) cols = Math.max(cols, (r.ho || 0) + r.h.length); });
+    const head = `<tr><th class="c-no">No.</th><th class="c-q">問題</th>${canMark ? `<th class="c-mk">今の評価</th>` : ""}${Array.from({ length: cols }, (_, c) => `<th class="c-rd">${c + 1}周目</th>`).join("")}</tr>`;
+    const rows = Array.from({ length: st.n }, (_, k) => {
+      const s = st.status[k] || "", r = H[k], ho = r && r.ho || 0, h = r && Array.isArray(r.h) ? r.h : [];
+      const cells = Array.from({ length: cols }, (_, c) => { const e = h[c - ho]; return e ? `<td class="c-rd ${e[0]}"><b>${SYM[e[0]] || "－"}</b>${e[1] ? `<small>${md(e[1])}</small>` : `<small>以前</small>`}</td>` : `<td class="c-rd"></td>`; }).join("");
+      const mk = canMark ? `<td class="c-mk"><span class="qn-marks" role="group" aria-label="${k + 1}問目の評価">${["ok", "mid", "ng"].map(g => `<button type="button" class="qn-mk ${g} ${s === g ? "on" : ""}" data-k="${k}" data-g="${g}" aria-pressed="${s === g}" aria-label="${k + 1}問目を${s === g && OPT.unmark ? "まだ解いていない状態に戻す" : { ok: "○（できた）", mid: "△（あいまい）", ng: "×（まちがい）" }[g] + "にする"}">${SYM[g]}</button>`).join("")}</span></td>` : "";
+      return `<tr class="${k === st.cur ? "cur" : ""}"><td class="c-no">${k + 1}</td><td class="c-q"><button type="button" class="qn-item qn-q" data-k="${k}"><span class="qt">${esc(plain(st.text(k)).slice(0, 60))}</span></button></td>${mk}${cells}</tr>`;
+    }).join("");
+    return `<div class="qn-panel"><div class="qn-head"><div><b>問題の一覧（全${st.n}問）</b><small>○ ${ok}・△ ${mid}・× ${ng}・まだ ${st.n - ok - mid - ng}　問題文をタップでその問題へ（まっさらな状態から解けます）${canMark && OPT.unmark ? "。○△×：押すと解いたことになり、色の付いた印をもう一度押すと解いた記録が消えます" : ""}。表は右へスクロールすると${cols}周目まで見られます</small></div><button type="button" class="qn-close" aria-label="閉じる">×</button></div>
+      <div class="qn-list qn-tw"><table class="qn-tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div></div>`;
+  }
   function listHtml(st) {
+    if (st.hist) return tableHtml(st);
     const cnt = g => st.status.filter(s => s === g).length;
     const ok = cnt("ok"), mid = cnt("mid"), ng = cnt("ng"), canMark = !!OPT.mark;
     const rows = Array.from({ length: st.n }, (_, k) => {
@@ -6479,9 +6512,9 @@ const QNav = (() => {
         if (cur === g && OPT.unmark) OPT.unmark(k); else OPT.mark(k, g);
         /* 一覧を開いたまま、行の表示と見出しの数を更新する（スクロール位置は保つ） */
         const ns = status(); if (!ns) return;
-        const list = sheet.querySelector(".qn-list"), top = list ? list.scrollTop : 0;
+        const list = sheet.querySelector(".qn-list"), top = list ? list.scrollTop : 0, left = list ? list.scrollLeft : 0;
         sheet.innerHTML = listHtml(ns);
-        const nl = sheet.querySelector(".qn-list"); if (nl) nl.scrollTop = top;
+        const nl = sheet.querySelector(".qn-list"); if (nl) { nl.scrollTop = top; nl.scrollLeft = left; }
         const b = sheet.querySelector(`.qn-mk[data-k="${k}"][data-g="${g}"]`); if (b) b.focus();
         return;
       }
@@ -6489,7 +6522,7 @@ const QNav = (() => {
     });
     sheet.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
     document.body.appendChild(sheet); document.body.style.overflow = "hidden";
-    const cur = sheet.querySelector(".qn-row.cur, .qn-item.cur"); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "center" });
+    const cur = sheet.querySelector(".qn-row.cur, .qn-item.cur, .qn-tbl tr.cur"); if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "center" });
     const c = sheet.querySelector(".qn-close"); if (c) c.focus();
   }
 
@@ -6799,12 +6832,12 @@ const CloudSync = (() => {
 var Rounds = (function () {
   const MAX = 12, MERGE = 10 * 60 * 1000;
   const prevG = r => r ? (r.g || (r.ok === true ? "ok" : r.ok === false ? "ng" : "")) : "";
-  function next(r, g) {
+  function next(r, g, fresh) {
     let h = r && Array.isArray(r.h) ? r.h.map(e => e.slice()) : [];
     let ho = r && r.ho || 0;
     if (!h.length && prevG(r)) h.push([prevG(r), 0]);
     const now = Date.now(), last = h[h.length - 1];
-    if (last && last[1] && now - last[1] < MERGE) { last[0] = g; last[1] = now; }
+    if (!fresh && last && last[1] && now - last[1] < MERGE) { last[0] = g; last[1] = now; }
     else h.push([g, now]);
     if (h.length > MAX) { ho += h.length - MAX; h = h.slice(h.length - MAX); }
     return { h, ho };
@@ -6927,7 +6960,8 @@ const DAY=864e5;
    正解を重ねるほど、次に出すまでの間隔を長くする：1日→3日→7日→21日 */
 const GAP=[0,1,3,7,21];
 function rec(id){const r=store.res[id];if(!r)return null;if(r.st===undefined){r.st=r.ok?1:0;r.t=r.t||0}return r}
-function mark(id,ok){const r=rec(id)||{n:0,st:0,t:0};Object.assign(r,Rounds.next(rec(id),ok?"ok":"ng"));r.n=(r.n||0)+1;r.ok=ok;r.st=ok?Math.min((r.st||0)+1,4):0;r.t=Date.now();store.res[id]=r;SRS.set(id,ok?"ok":"ng")}
+let FRESH=false;
+function mark(id,ok){const r=rec(id)||{n:0,st:0,t:0};Object.assign(r,Rounds.next(rec(id),ok?"ok":"ng",FRESH));r.n=(r.n||0)+1;r.ok=ok;r.st=ok?Math.min((r.st||0)+1,4):0;r.t=Date.now();store.res[id]=r;SRS.set(id,ok?"ok":"ng")}
 /* 復習の予定はエビングハウスの忘却曲線（共通部品 srs.js）：×・△は翌日、○は翌日→3日後→1週間後→2週間後→1か月後→2か月後 */
 SRS.init("takken-ox-srs");
 (()=>{const d0=t=>{const d=new Date(t);d.setHours(0,0,0,0);return d.getTime()},td=d0(Date.now());
@@ -6975,7 +7009,7 @@ MyNote.init("takken-ox-notes");
 /* 進み具合のバーで問題を移動・長押しで一覧（共通部品 qnav.js） */
 let JP=null,LASTK=null;  /* 今この画面で答えた問題だけ解説を開く */
 QNav.init({
-  state:()=>S.view==="quiz"?{n:S.list.length,cur:S.i,status:S.list.map((id,k)=>{const rr=store.res[id];if(rr&&!S.mockx){const g=(rr.h&&rr.h.length?rr.h[rr.h.length-1][0]:"")||SRS.grade(id)||(rr.ok?"ok":"ng");return g};const ans=!(S.picks[k]===undefined||S.picks[k]===null);return markOf(id,ans)||(!ans?"":(S.picks[k]===QI[id].a?"ok":"ng"))}),rounds:k=>Rounds.line(store.res[S.list[k]]),text:k=>QI[S.list[k]].q}:null,
+  state:()=>S.view==="quiz"?{n:S.list.length,cur:S.i,status:S.list.map((id,k)=>{const rr=store.res[id];if(rr&&!S.mockx){const g=(rr.h&&rr.h.length?rr.h[rr.h.length-1][0]:"")||SRS.grade(id)||(rr.ok?"ok":"ng");return g};const ans=!(S.picks[k]===undefined||S.picks[k]===null);return markOf(id,ans)||(!ans?"":(S.picks[k]===QI[id].a?"ok":"ng"))}),hist:k=>store.res[S.list[k]],text:k=>QI[S.list[k]].q}:null,
   mark:(k,g)=>{rate(S.list[k],g);render()},
   unmark:k=>{const id=S.list[k];delete store.res[id];SRS.del([id]);if(S.picks)S.picks[k]=undefined;if(k===S.i)S.picked=null;S.results=(S.results||[]).filter(r=>r.id!==id);saveSes();save();render()},
   jump:k=>{S.i=k;S.picked=S.picks[k]!==undefined&&S.picks[k]!==null?S.picks[k]:null;saveSes();render();window.scrollTo(0,0)}
@@ -7176,8 +7210,8 @@ const PXY={R7:{name:"令和7年度",line:33},R6:{name:"令和6年度",line:37},R
 const srcName=src=>{const m=/^R(\d+)-(\d+)$/.exec(src||"");return m?`令和${m[1]}年度 問${m[2]}`:""};
 function srcHtml(q){if(!q.src)return"";const p=PXI["px-"+q.src.replace("-","-")];return `<p class="srcnote">過去問（${srcName(q.src)}）で出た論点です。${p?`<button type="button" class="ghost sm" data-act="pxone" data-id="${p.id}">その年の4択を解く</button>`:""}</p>`}
 function quiz(){
+  { const _k = S.i + ":" + S.list[S.i]; if (_k !== LASTK) { JP = null; LASTK = _k; if (S.picked !== null) S.picked = null; } }   /* 開き直した問題は、まっさらな状態から解ける */
   const q=QI[S.list[S.i]];const f=FIELDS[q.c];const answered=S.picked!==null;
-  { const _k = S.i + ":" + S.list[S.i]; if (_k !== LASTK) { JP = null; LASTK = _k; } }
   const ok=answered&&(S.picked===q.a);
   let out=header()+`<div class="qhead" style="--fc:${f.color}"><span class="fl">${f.name}</span><span class="chip l${Math.min(q.lv,3)}">${LV[q.lv].name}</span><span class="hi" title="本番でよく出る度合い">${stars(q.hi)}</span><span class="n">${S.i+1} / ${S.list.length}</span></div>
   <div class="meter" aria-hidden="true"><i style="width:${(S.i+(answered?1:0))/S.list.length*100}%;background:${f.color}"></i></div>
@@ -7190,7 +7224,7 @@ function quiz(){
       <button class="choice o ${answered?(S.picked===true?"picked":"dim"):""}" data-act="pick" data-v="1" ${answered?"disabled":""}><span class="mk">○</span><span class="lb">正しい</span></button>
       <button class="choice x ${answered?(S.picked===false?"picked":"dim"):""}" data-act="pick" data-v="0" ${answered?"disabled":""}><span class="mk">×</span><span class="lb">まちがい</span></button>
     </div>`}`;
-  if(!answered){out+=`<div class="kbd">キーボードなら ${q.mc?"1〜4":"O / X"} で答えられます</div>${MyNote.slot(q.id)}</article>`;app.innerHTML=out;return}
+  if(!answered){out+=`<div class="kbd">キーボードなら ${q.mc?"1〜4":"O / X"} で答えられます</div>${S.picks[S.i]!==undefined&&S.picks[S.i]!==null?`<div class="qnav"><button class="btn sub" data-act="next">解かずに次の問題へ</button></div>`:""}${MyNote.slot(q.id)}</article>`;app.innerHTML=out;return}
   const r=rec(q.id);const nextTxt=ok?`次は${SRS.nextLabel(q.id)}の復習にもう一度出します`:"まちがえた問題は、明日の復習にもう一度出します";
   out+=`<div class="verdict ${ok?"ok":"ng"}" role="status"><span class="big">${ok?"○":"×"}</span><div><h3>${ok?"正解！":"ざんねん"}</h3><p>${q.mc?`正解は「<b>${q.a+1}</b>」です。`:`この文は「<b>${q.a?"○ 正しい":"× まちがい"}</b>」です。`}${nextTxt}</p></div></div>
     ${JP!==S.i+":"+q.id?`<div class="qnav"><button class="btn sub" data-act="unfold">解説を開く</button></div>`:""}<div class="exp"${JP!==S.i+":"+q.id?' style="display:none"':""}>
@@ -7340,7 +7374,7 @@ function resetBar(){const q=QI_(S.list[S.i]);if(!q)return;const c=FKEY(q),f=FIEL
 function pick(v){
   if(S.picked!==null)return;
   const q=QI[S.list[S.i]];S.picked=v;S.picks[S.i]=v;JP=S.i+":"+q.id;
-  const ok=v===q.a;mark(q.id,ok);S.results.push({id:q.id,ok});saveSes();save();
+  const ok=v===q.a;FRESH=true;mark(q.id,ok);FRESH=false;S.results=S.results.filter(x=>x.id!==q.id);S.results.push({id:q.id,ok});saveSes();save();
   render();
   const v2=document.querySelector(".verdict");if(v2)v2.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"});
 }
