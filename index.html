@@ -6418,6 +6418,7 @@ const QNav = (() => {
 .qn-tbl .c-rd{min-width:52px;text-align:center;line-height:1.15}
 .qn-tbl td.c-rd b{display:block;font-size:18px;font-weight:900}
 .qn-tbl td.c-rd small{font-size:10px;color:var(--muted,#666)}
+.qn-tbl .qn-rd{display:block;width:100%;min-height:40px;padding:2px 0;border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}.qn-tbl .qn-rd:active{background:rgba(128,128,128,.15)}
 .qn-tbl td.c-rd.ok b{color:var(--maru,#cf3b2a)}.qn-tbl td.c-rd.mid b{color:var(--sankaku,#d08a12)}.qn-tbl td.c-rd.ng b{color:var(--batsu,#46566a)}
 .qn-tbl tr.cur td{background:var(--acc-soft,#e1efeb)}
 .qn-legend{display:flex;gap:12px;font-size:12px;color:var(--muted,#666);padding:6px 16px 0}`;
@@ -6476,11 +6477,11 @@ const QNav = (() => {
     const head = `<tr><th class="c-no">No.</th><th class="c-q">問題</th>${canMark ? `<th class="c-mk">今の評価</th>` : ""}${Array.from({ length: cols }, (_, c) => `<th class="c-rd">${c + 1}周目</th>`).join("")}</tr>`;
     const rows = Array.from({ length: st.n }, (_, k) => {
       const s = st.status[k] || "", r = H[k], ho = r && r.ho || 0, h = r && Array.isArray(r.h) ? r.h : [];
-      const cells = Array.from({ length: cols }, (_, c) => { const e = h[c - ho]; return e ? `<td class="c-rd ${e[0]}"><b>${SYM[e[0]] || "－"}</b>${e[1] ? `<small>${md(e[1])}</small>` : `<small>以前</small>`}</td>` : `<td class="c-rd"></td>`; }).join("");
+      const cells = Array.from({ length: cols }, (_, c) => { const e = h[c - ho]; if (!e) return `<td class="c-rd"></td>`; const in_ = `<b>${SYM[e[0]] || "－"}</b>${e[1] ? `<small>${md(e[1])}</small>` : `<small>以前</small>`}`; return OPT.unround ? `<td class="c-rd ${e[0]}"><button type="button" class="qn-rd" data-k="${k}" data-i="${c}" aria-label="${k + 1}問目の${c + 1}周目を解かなかったことにする">${in_}</button></td>` : `<td class="c-rd ${e[0]}">${in_}</td>`; }).join("");
       const mk = canMark ? `<td class="c-mk"><span class="qn-marks" role="group" aria-label="${k + 1}問目の評価">${["ok", "mid", "ng"].map(g => `<button type="button" class="qn-mk ${g} ${s === g ? "on" : ""}" data-k="${k}" data-g="${g}" aria-pressed="${s === g}" aria-label="${k + 1}問目を${s === g && OPT.unmark ? "まだ解いていない状態に戻す" : { ok: "○（できた）", mid: "△（あいまい）", ng: "×（まちがい）" }[g] + "にする"}">${SYM[g]}</button>`).join("")}</span></td>` : "";
       return `<tr class="${k === st.cur ? "cur" : ""}"><td class="c-no">${k + 1}</td><td class="c-q"><button type="button" class="qn-item qn-q" data-k="${k}"><span class="qt">${esc(plain(st.text(k)).slice(0, 60))}</span></button></td>${mk}${cells}</tr>`;
     }).join("");
-    return `<div class="qn-panel"><div class="qn-head"><div><b>問題の一覧（全${st.n}問）</b><small>○ ${ok}・△ ${mid}・× ${ng}・まだ ${st.n - ok - mid - ng}　問題文をタップでその問題へ（まっさらな状態から解けます）${canMark && OPT.unmark ? "。○△×：押すと解いたことになり、色の付いた印をもう一度押すと解いた記録が消えます" : ""}。表は右へスクロールすると${cols}周目まで見られます</small></div><button type="button" class="qn-close" aria-label="閉じる">×</button></div>
+    return `<div class="qn-panel"><div class="qn-head"><div><b>問題の一覧（全${st.n}問）</b><small>○ ${ok}・△ ${mid}・× ${ng}・まだ ${st.n - ok - mid - ng}　問題文をタップでその問題へ（まっさらな状態から解けます）${canMark && OPT.unmark ? "。○△×：押すと解いたことになり、色の付いた印をもう一度押すと解いた記録が消えます" : ""}${OPT.unround ? "。◯周目の○△×をタップすると、その周を解かなかったことにできます" : ""}。表は右へスクロールすると${cols}周目まで見られます</small></div><button type="button" class="qn-close" aria-label="閉じる">×</button></div>
       <div class="qn-list qn-tw"><table class="qn-tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div></div>`;
   }
   function listHtml(st) {
@@ -6505,7 +6506,17 @@ const QNav = (() => {
     sheet.innerHTML = listHtml(st);
     sheet.addEventListener("click", e => {
       if (e.target === sheet || e.target.closest(".qn-close")) { close(); return; }
-      const m = e.target.closest(".qn-mk");
+      const m = e.target.closest(".qn-mk"), rd = e.target.closest(".qn-rd");
+      if (rd && OPT.unround) {
+        const k = +rd.dataset.k, i = +rd.dataset.i, ss = status() || st, r = ss.hist ? ss.hist(k) : null;
+        if (!(typeof Rounds === "undefined" || Rounds.ask(r, i))) return;
+        OPT.unround(k, i);
+        const ns = status(); if (!ns) return;
+        const list = sheet.querySelector(".qn-list"), top = list ? list.scrollTop : 0, left = list ? list.scrollLeft : 0;
+        sheet.innerHTML = listHtml(ns);
+        const nl = sheet.querySelector(".qn-list"); if (nl) { nl.scrollTop = top; nl.scrollLeft = left; }
+        return;
+      }
       if (m) {
         const k = +m.dataset.k, g = m.dataset.g;
         const cur = (status() || st).status[k] || "";
@@ -6844,15 +6855,16 @@ var Rounds = (function () {
   }
   const SYM = { ok: "○", mid: "△", ng: "×" };
   const md = t => { const d = new Date(t); return (d.getMonth() + 1) + "/" + d.getDate(); };
-  function html(r) {
+  function html(r, id) {
     if (!r) return "";
     let h = Array.isArray(r.h) && r.h.length ? r.h : (prevG(r) ? [[prevG(r), 0]] : []);
     if (!h.length) return "";
     const ho = r.ho || 0;
     return `<div class="rounds" aria-label="周回ごとの記録"><span class="rd-t">周回の記録</span>${h.map((e, i) => {
       const last = i === h.length - 1, lab = last ? "現在" : (ho + i + 1) + "周目";
-      return `<span class="rd ${e[0]}"><b>${SYM[e[0]] || "－"}</b><small>${lab}${e[1] ? "・" + md(e[1]) : "・以前"}</small></span>`;
-    }).join("")}</div>`;
+      const inner = `<b>${SYM[e[0]] || "－"}</b><small>${lab}${e[1] ? "・" + md(e[1]) : "・以前"}</small>`;
+      return id != null && API.onDrop ? `<button type="button" class="rd ${e[0]}" data-rdrop="${ho + i}" data-rid="${String(id).replace(/"/g, "&quot;")}" aria-label="${ho + i + 1}周目の${SYM[e[0]] || ""}を解かなかったことにする">${inner}</button>` : `<span class="rd ${e[0]}">${inner}</span>`;
+    }).join("")}${id != null && API.onDrop ? `<small class="rd-hint">タップでその周を「解かなかった」ことにできます</small>` : ""}</div>`;
   }
   /* 一覧の行に付ける短い記録（例：1周目× 2周目○） */
   function line(r) {
@@ -6869,6 +6881,30 @@ var Rounds = (function () {
     const old = h.slice(0, -1).map((e, i) => `<span class="rt-o ${e[0]}">${ho + i + 1}周目 ${SYM[e[0]] || "－"}</span>`).reverse().join("");
     return `<div class="rtop" aria-label="この問題の記録"><span class="rt-l ${L[0]}">${ho + n}周目 <b>${SYM[L[0]] || "－"}</b>${L[1] ? `<small>${md(L[1])}</small>` : ""}</span>${old}</div>`;
   }
+  /* i 番目（1周目＝0、消した古い周も数える）の周を消す。res[id] を直接書きかえる。
+     戻り値："empty"＝周が1つも残らない（呼んだ側で記録ごと消す）／"last"＝いちばん新しい周を消した／"old"＝それより前の周を消した／""＝何もしない */
+  function dropIn(res, id, i) {
+    const r = res[id]; if (!r) return "";
+    const h = Array.isArray(r.h) && r.h.length ? r.h.map(e => e.slice()) : (prevG(r) ? [[prevG(r), 0]] : []);
+    const ho = r.ho || 0, j = i - ho;
+    if (j < 0 || j >= h.length) return "";
+    const wasLast = j === h.length - 1; h.splice(j, 1);
+    if (!h.length) return "empty";
+    r.h = h; r.ho = ho;
+    if (wasLast) {
+      const g = h[h.length - 1][0]; r.ok = g === "ok"; if ("g" in r) r.g = g;
+      if (typeof SRS !== "undefined" && SRS.set) SRS.set(id, g);
+    }
+    return wasLast ? "last" : "old";
+  }
+  const label = (r, i) => { const h = r && Array.isArray(r.h) && r.h.length ? r.h : (prevG(r) ? [[prevG(r), 0]] : []); const e = h[i - (r && r.ho || 0)]; return e ? (i + 1) + "周目の" + (SYM[e[0]] || "") : (i + 1) + "周目"; };
+  /* 確認してから消す（押しまちがいで記録が消えないように） */
+  function ask(r, i) { return typeof confirm === "undefined" || confirm(label(r, i) + "を、解かなかったことにしますか？\n（この周の記録だけを消します。ほかの周はそのまま残り、番号が詰まります）"); }
+  const API = { next, html, line, top, dropIn, ask, label, onDrop: null };
+  if (typeof document !== "undefined") document.addEventListener("click", e => {
+    const b = e.target && e.target.closest && e.target.closest("[data-rdrop]"); if (!b || !API.onDrop) return;
+    e.preventDefault(); e.stopPropagation(); API.onDrop(b.dataset.rid, +b.dataset.rdrop);
+  }, true);
   if (typeof document !== "undefined" && !document.getElementById("rounds-css")) {
     const st = document.createElement("style"); st.id = "rounds-css";
     st.textContent = `.rounds{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0;font-size:.85em}
@@ -6876,6 +6912,9 @@ var Rounds = (function () {
 .rounds .rd{display:inline-flex;flex-direction:column;align-items:center;min-width:3.4em;padding:3px 6px;border-radius:8px;border:1px solid rgba(128,128,128,.35);line-height:1.2}
 .rounds .rd b{font-size:1.15em}
 .rounds .rd small{font-size:.75em;opacity:.8;white-space:nowrap}
+.rounds button.rd{font:inherit;background:transparent;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.rounds button.rd:active{transform:scale(.95)}
+.rounds .rd-hint{flex-basis:100%;font-size:.78em;opacity:.65}
 .rounds .rd.ok b,.rtop .ok b,.rtop .rt-o.ok{color:var(--maru,#cf3b2a)}.rounds .rd.mid b,.rtop .mid b,.rtop .rt-o.mid{color:var(--sankaku,#d08a12)}.rounds .rd.ng b,.rtop .ng b,.rtop .rt-o.ng{color:var(--batsu,#46566a)}
 .rtop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0 8px}
 .rtop .rt-l{display:inline-flex;align-items:baseline;gap:4px;font-weight:800;font-size:15px;padding:3px 12px;border-radius:999px;border:2px solid currentColor}
@@ -6885,7 +6924,7 @@ var Rounds = (function () {
 .rtop .rt-o{font-size:12px;font-weight:700;opacity:.85}`;
     (document.head || document.documentElement).appendChild(st);
   }
-  return { next, html, line, top };
+  return API;
 })();
 
 CloudSync.init({ app: "takken", prefixes: ["takken-ox-"], notes: "takken-ox-notes", count: CloudSync.countOf("takken-ox-v1") });
@@ -7007,11 +7046,15 @@ function estimate(){let s=0;ORDER.forEach(k=>{const st=stat(setOf(k));s+=st.n?st
 const app=document.getElementById("app");
 MyNote.init("takken-ox-notes");
 /* 進み具合のバーで問題を移動・長押しで一覧（共通部品 qnav.js） */
+/* 周回の記録の1つを「解かなかった」ことにする（一覧の◯周目・問題の下の周回の印をタップ） */
+const QUNROUND=(k,i)=>{const id=S.list[k];const t=Rounds.dropIn(store.res,id,i);if(!t)return;if(t==="empty"){delete store.res[id];SRS.del([id])}if(t!=="old"){if(S.picks)S.picks[k]=undefined;if(k===S.i)S.picked=null;S.results=(S.results||[]).filter(r=>r.id!==id);saveSes()}save();render()};
+Rounds.onDrop=(id,i)=>{const k=S.list.indexOf(id);if(k<0||!Rounds.ask(store.res[id],i))return;QUNROUND(k,i)};
 let JP=null,LASTK=null;  /* 今この画面で答えた問題だけ解説を開く */
 QNav.init({
   state:()=>S.view==="quiz"?{n:S.list.length,cur:S.i,status:S.list.map((id,k)=>{const rr=store.res[id];if(rr&&!S.mockx){const g=(rr.h&&rr.h.length?rr.h[rr.h.length-1][0]:"")||SRS.grade(id)||(rr.ok?"ok":"ng");return g};const ans=!(S.picks[k]===undefined||S.picks[k]===null);return markOf(id,ans)||(!ans?"":(S.picks[k]===QI[id].a?"ok":"ng"))}),hist:k=>store.res[S.list[k]],text:k=>QI[S.list[k]].q}:null,
   mark:(k,g)=>{rate(S.list[k],g);render()},
   unmark:k=>{const id=S.list[k];delete store.res[id];SRS.del([id]);if(S.picks)S.picks[k]=undefined;if(k===S.i)S.picked=null;S.results=(S.results||[]).filter(r=>r.id!==id);saveSes();save();render()},
+  unround:QUNROUND,
   jump:k=>{S.i=k;S.picked=S.picks[k]!==undefined&&S.picks[k]!==null?S.picks[k]:null;saveSes();render();window.scrollTo(0,0)}
 });
 let S={view:"home",list:[],i:0,picked:null,picks:[],results:[],label:"",from:null,key:null};
@@ -7039,7 +7082,7 @@ function reviewHtml(){
 }
 function selfMarkHtml(id){
   const g=SRS.grade(id),lab={ok:"○ できた",mid:"△ あいまい",ng:"× まちがい"};
-  return `<div class="selfmark" role="group" aria-label="この問題の評価"><span>この問題の評価</span>${["ok","mid","ng"].map(k=>`<button type="button" class="smk ${k} ${g===k?"on":""}" data-act="smark" data-g="${k}" aria-pressed="${g===k}">${lab[k]}</button>`).join("")}<small>次は${SRS.nextLabel(id)}の「今日の復習」に出ます（○を続けるほど間隔がのびます）</small></div>${Rounds.html(store.res[id])}`;
+  return `<div class="selfmark" role="group" aria-label="この問題の評価"><span>この問題の評価</span>${["ok","mid","ng"].map(k=>`<button type="button" class="smk ${k} ${g===k?"on":""}" data-act="smark" data-g="${k}" aria-pressed="${g===k}">${lab[k]}</button>`).join("")}<small>次は${SRS.nextLabel(id)}の「今日の復習」に出ます（○を続けるほど間隔がのびます）</small></div>${Rounds.html(store.res[id], id)}`;
 }
 /* ---------- 基本から順に（基礎→標準→合格レベル→過去問、8割で次へ） ---------- */
 const lvAll=l=>Q.filter(q=>q.lv===l);
