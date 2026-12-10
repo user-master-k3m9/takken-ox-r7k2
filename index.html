@@ -7252,7 +7252,17 @@ function goroHtml(q){return q.goro?`<div class="goro"><span class="lbl">${q.goro
 const PXY={R7:{name:"令和7年度",line:33},R6:{name:"令和6年度",line:37},R5:{name:"令和5年度",line:36}};
 const srcName=src=>{const m=/^R(\d+)-(\d+)$/.exec(src||"");return m?`令和${m[1]}年度 問${m[2]}`:""};
 function srcHtml(q){if(!q.src)return"";const p=PXI["px-"+q.src.replace("-","-")];return `<p class="srcnote">過去問（${srcName(q.src)}）で出た論点です。${p?`<button type="button" class="ghost sm" data-act="pxone" data-id="${p.id}">その年の4択を解く</button>`:""}</p>`}
+let PEEK=null;  /* 解説だけ見ている問題（記録には残さない） */
 function quiz(){
+  const _pk=S.i+":"+S.list[S.i];if(PEEK!==_pk)PEEK=null;
+  if(!PEEK||S.picked!==null)return quiz0();
+  const _q=QI[S.list[S.i]];S.picked=_q.a;JP=_pk;
+  try{quiz0()}finally{S.picked=null}
+  const sm=app.querySelector(".selfmark");if(sm)sm.remove();
+  const v=app.querySelector(".verdict");
+  if(v){v.className="verdict peek";v.style.background="rgba(128,128,128,.12)";v.innerHTML=`<span class="big">👀</span><div><h3>解説だけ表示中</h3><p>${_q.mc?`正解は「<b>${_q.a+1}</b>」です。`:`この文は「<b>${_q.a?"○ 正しい":"× まちがい"}</b>」です。`}この問題は記録に残していません（解いた回数・○×・復習の予定はそのまま）。</p><button type="button" class="btn sub" data-act="unpeek" style="margin-top:6px">やっぱり自分で解く</button></div>`}
+}
+function quiz0(){
   { const _k = S.i + ":" + S.list[S.i]; if (_k !== LASTK) { JP = null; LASTK = _k; if (S.picked !== null) S.picked = null; } }   /* 開き直した問題は、まっさらな状態から解ける */
   const q=QI[S.list[S.i]];const f=FIELDS[q.c];const answered=S.picked!==null;
   const ok=answered&&(S.picked===q.a);
@@ -7267,7 +7277,7 @@ function quiz(){
       <button class="choice o ${answered?(S.picked===true?"picked":"dim"):""}" data-act="pick" data-v="1" ${answered?"disabled":""}><span class="mk">○</span><span class="lb">正しい</span></button>
       <button class="choice x ${answered?(S.picked===false?"picked":"dim"):""}" data-act="pick" data-v="0" ${answered?"disabled":""}><span class="mk">×</span><span class="lb">まちがい</span></button>
     </div>`}`;
-  if(!answered){out+=`<div class="kbd">キーボードなら ${q.mc?"1〜4":"O / X"} で答えられます</div>${S.picks[S.i]!==undefined&&S.picks[S.i]!==null?`<div class="qnav"><button class="btn sub" data-act="next">解かずに次の問題へ</button></div>`:""}${MyNote.slot(q.id)}</article>`;app.innerHTML=out;return}
+  if(!answered){out+=`<div class="kbd">キーボードなら ${q.mc?"1〜4":"O / X"} で答えられます</div><div class="qnav"><button class="btn sub" data-act="peek">解説だけ見る（記録しない）</button>${S.i>0?`<button class="btn sub" data-act="prev">← 前の問題</button>`:""}${S.i+1<S.list.length?`<button class="btn sub" data-act="next">解かずに次の問題へ</button>`:""}</div>${MyNote.slot(q.id)}</article>`;app.innerHTML=out;return}
   const r=rec(q.id);const nextTxt=ok?`次は${SRS.nextLabel(q.id)}の復習にもう一度出します`:"まちがえた問題は、明日の復習にもう一度出します";
   out+=`<div class="verdict ${ok?"ok":"ng"}" role="status"><span class="big">${ok?"○":"×"}</span><div><h3>${ok?"正解！":"ざんねん"}</h3><p>${q.mc?`正解は「<b>${q.a+1}</b>」です。`:`この文は「<b>${q.a?"○ 正しい":"× まちがい"}</b>」です。`}${nextTxt}</p></div></div>
     ${JP!==S.i+":"+q.id?`<div class="qnav"><button class="btn sub" data-act="unfold">解説を開く</button></div>`:""}<div class="exp"${JP!==S.i+":"+q.id?' style="display:none"':""}>
@@ -7415,7 +7425,7 @@ function resetBar(){const q=QI_(S.list[S.i]);if(!q)return;const c=FKEY(q),f=FIEL
 
 
 function pick(v){
-  if(S.picked!==null)return;
+  if(S.picked!==null||PEEK===S.i+":"+S.list[S.i])return;
   const q=QI[S.list[S.i]];S.picked=v;S.picks[S.i]=v;JP=S.i+":"+q.id;
   const ok=v===q.a;FRESH=true;mark(q.id,ok);FRESH=false;S.results=S.results.filter(x=>x.id!==q.id);S.results.push({id:q.id,ok});saveSes();save();
   render();
@@ -7430,6 +7440,8 @@ app.addEventListener("click",e=>{
   if(a==="home"){S.view="home";render();window.scrollTo(0,0)}
   else if(a==="review"){const k=reviewKey();Object.keys(store.ses).forEach(x=>{if(x.startsWith("review:")&&x!==k)delete store.ses[x]});resumeOr(k,()=>SRS.dueIds(Q.map(q=>q.id)),"今日の復習")}
   else if(a==="smark"){rate(S.list[S.i],b.dataset.g);render()}
+  else if(a==="peek"){PEEK=S.i+":"+S.list[S.i];render();const vd=document.querySelector(".verdict");if(vd&&vd.scrollIntoView)vd.scrollIntoView({block:"start"})}
+  else if(a==="unpeek"){PEEK=null;JP=null;render();window.scrollTo(0,0)}
   else if(a==="unfold"){JP=S.i+":"+S.list[S.i];render()}
   else if(a==="today"){const k=todayKey();Object.keys(store.ses).forEach(x=>{if(x.startsWith("today")&&x!==k)delete store.ses[x]});resumeOr(k,todayList,"今日のおすすめ")}
   else if(a==="lv"){const c=b.dataset.c,l=+b.dataset.lv;resumeOr(c+":"+l,()=>setOf(c,l).map(q=>q.id),FIELDS[c].name+"・"+LV[l].name,{c,lv:l})}
