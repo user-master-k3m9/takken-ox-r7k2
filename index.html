@@ -6419,6 +6419,7 @@ const QNav = (() => {
 .qn-tbl td.c-rd b{display:block;font-size:18px;font-weight:900}
 .qn-tbl td.c-rd small{font-size:10px;color:var(--muted,#666)}
 .qn-tbl .qn-rd{display:block;width:100%;min-height:40px;padding:2px 0;border:0;background:transparent;font:inherit;color:inherit;cursor:pointer;border-radius:6px;-webkit-tap-highlight-color:transparent}.qn-tbl .qn-rd:active{background:rgba(128,128,128,.15)}
+.qn-add{color:inherit;opacity:.45;font-size:18px;font-weight:700}
 .qn-tbl td.c-rd.ok b{color:var(--maru,#cf3b2a)}.qn-tbl td.c-rd.mid b{color:var(--sankaku,#d08a12)}.qn-tbl td.c-rd.ng b{color:var(--batsu,#46566a)}
 .qn-tbl tr.cur td{background:var(--acc-soft,#e1efeb)}
 .qn-legend{display:flex;gap:12px;font-size:12px;color:var(--muted,#666);padding:6px 16px 0}`;
@@ -6473,15 +6474,16 @@ const QNav = (() => {
     const cnt = g => st.status.filter(s => s === g).length;
     const ok = cnt("ok"), mid = cnt("mid"), ng = cnt("ng"), canMark = !!OPT.mark;
     const H = Array.from({ length: st.n }, (_, k) => { try { return st.hist(k) || null; } catch (e) { return null; } });
-    let cols = 3; H.forEach(r => { if (r && Array.isArray(r.h)) cols = Math.max(cols, (r.ho || 0) + r.h.length); });
+    let cols = 5;   /* 2026-12-16 ユーザー「五周分作って」 */ H.forEach(r => { if (r && Array.isArray(r.h)) cols = Math.max(cols, (r.ho || 0) + r.h.length); });
     const head = `<tr><th class="c-no">No.</th><th class="c-q">問題</th>${canMark ? `<th class="c-mk">今の評価</th>` : ""}${Array.from({ length: cols }, (_, c) => `<th class="c-rd">${c + 1}周目</th>`).join("")}</tr>`;
     const rows = Array.from({ length: st.n }, (_, k) => {
       const s = st.status[k] || "", r = H[k], ho = r && r.ho || 0, h = r && Array.isArray(r.h) ? r.h : [];
-      const cells = Array.from({ length: cols }, (_, c) => { const e = h[c - ho]; if (!e) return `<td class="c-rd"></td>`; const in_ = `<b>${SYM[e[0]] || "－"}</b>${e[1] ? `<small>${md(e[1])}</small>` : `<small>以前</small>`}`; return OPT.unround ? `<td class="c-rd ${e[0]}"><button type="button" class="qn-rd" data-k="${k}" data-i="${c}" aria-label="${k + 1}問目の${c + 1}周目を解かなかったことにする">${in_}</button></td>` : `<td class="c-rd ${e[0]}">${in_}</td>`; }).join("");
+      const nx = ho + h.length, canSet = !!(OPT.reround || OPT.mark);
+      const cells = Array.from({ length: cols }, (_, c) => { const e = h[c - ho]; if (!e) return c === nx && canSet ? `<td class="c-rd"><button type="button" class="qn-rd qn-add" data-k="${k}" data-i="${c}" data-new="1" aria-label="${k + 1}問目の${c + 1}周目を付ける">＋</button></td>` : `<td class="c-rd"></td>`; const in_ = `<b>${SYM[e[0]] || "－"}</b>${e[1] ? `<small>${md(e[1])}</small>` : `<small>以前</small>`}`; return OPT.unround || OPT.reround ? `<td class="c-rd ${e[0]}"><button type="button" class="qn-rd" data-k="${k}" data-i="${c}" aria-label="${k + 1}問目の${c + 1}周目の○△×を変える">${in_}</button></td>` : `<td class="c-rd ${e[0]}">${in_}</td>`; }).join("");
       const mk = canMark ? `<td class="c-mk"><span class="qn-marks" role="group" aria-label="${k + 1}問目の評価">${["ok", "mid", "ng"].map(g => `<button type="button" class="qn-mk ${g} ${s === g ? "on" : ""}" data-k="${k}" data-g="${g}" aria-pressed="${s === g}" aria-label="${k + 1}問目を${s === g && OPT.unmark ? "まだ解いていない状態に戻す" : { ok: "○（できた）", mid: "△（あいまい）", ng: "×（まちがい）" }[g] + "にする"}">${SYM[g]}</button>`).join("")}</span></td>` : "";
       return `<tr class="${k === st.cur ? "cur" : ""}"><td class="c-no">${k + 1}</td><td class="c-q"><button type="button" class="qn-item qn-q" data-k="${k}"><span class="qt">${esc(plain(st.text(k)).slice(0, 60))}</span></button></td>${mk}${cells}</tr>`;
     }).join("");
-    return `<div class="qn-panel"><div class="qn-head"><div><b>問題の一覧（全${st.n}問）</b><small>○ ${ok}・△ ${mid}・× ${ng}・まだ ${st.n - ok - mid - ng}　問題文をタップでその問題へ（まっさらな状態から解けます）${canMark && OPT.unmark ? "。○△×：押すと解いたことになり、色の付いた印をもう一度押すと解いた記録が消えます" : ""}${OPT.unround ? "。◯周目の○△×をタップすると、その周を解かなかったことにできます" : ""}。表は右へスクロールすると${cols}周目まで見られます</small></div><button type="button" class="qn-close" aria-label="閉じる">×</button></div>
+    return `<div class="qn-panel"><div class="qn-head"><div><b>問題の一覧（全${st.n}問）</b><small>○ ${ok}・△ ${mid}・× ${ng}・まだ ${st.n - ok - mid - ng}　問題文をタップでその問題へ（まっさらな状態から解けます）${canMark && OPT.unmark ? "。○△×：押すと解いたことになり、色の付いた印をもう一度押すと解いた記録が消えます" : ""}${OPT.unround || OPT.reround ? "。◯周目の印をタップすると、その周の○△×を選び直せます（＋で次の周を付ける。解かなかったことにもできます）" : ""}。表は右へスクロールすると${cols}周目まで見られます</small></div><button type="button" class="qn-close" aria-label="閉じる">×</button></div>
       <div class="qn-list qn-tw"><table class="qn-tbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div></div>`;
   }
   function listHtml(st) {
@@ -6507,14 +6509,20 @@ const QNav = (() => {
     sheet.addEventListener("click", e => {
       if (e.target === sheet || e.target.closest(".qn-close")) { close(); return; }
       const m = e.target.closest(".qn-mk"), rd = e.target.closest(".qn-rd");
-      if (rd && OPT.unround) {
-        const k = +rd.dataset.k, i = +rd.dataset.i, ss = status() || st, r = ss.hist ? ss.hist(k) : null;
-        if (!(typeof Rounds === "undefined" || Rounds.ask(r, i))) return;
-        OPT.unround(k, i);
-        const ns = status(); if (!ns) return;
-        const list = sheet.querySelector(".qn-list"), top = list ? list.scrollTop : 0, left = list ? list.scrollLeft : 0;
-        sheet.innerHTML = listHtml(ns);
-        const nl = sheet.querySelector(".qn-list"); if (nl) { nl.scrollTop = top; nl.scrollLeft = left; }
+      if (rd && (OPT.unround || OPT.reround || OPT.mark)) {
+        const k = +rd.dataset.k, i = +rd.dataset.i, isNew = !!rd.dataset.new, ss = status() || st, r = ss.hist ? ss.hist(k) : null;
+        const redraw = () => { const ns = status(); if (!ns || !sheet) return;
+          const list = sheet.querySelector(".qn-list"), top = list ? list.scrollTop : 0, left = list ? list.scrollLeft : 0;
+          sheet.innerHTML = listHtml(ns);
+          const nl = sheet.querySelector(".qn-list"); if (nl) { nl.scrollTop = top; nl.scrollLeft = left; } };
+        if (typeof Rounds === "undefined" || !Rounds.choose) { if (!isNew && OPT.unround && (typeof Rounds === "undefined" || Rounds.ask(r, i))) { OPT.unround(k, i); redraw(); } return; }
+        Rounds.choose((k + 1) + "問目・" + (i + 1) + "周目", !isNew && !!OPT.unround).then(c => {
+          if (!c) return;
+          if (c === "drop") OPT.unround(k, i);
+          else if (!(r && ((r.h && r.h.length) || r.g || r.ok != null)) && OPT.mark) OPT.mark(k, c);   /* まだ記録がない問題は、ふつうに○△×を付ける */
+          else if (OPT.reround) OPT.reround(k, i, c);
+          redraw();
+        });
         return;
       }
       if (m) {
@@ -6863,8 +6871,8 @@ var Rounds = (function () {
     return `<div class="rounds" aria-label="周回ごとの記録"><span class="rd-t">周回の記録</span>${h.map((e, i) => {
       const last = i === h.length - 1, lab = last ? "現在" : (ho + i + 1) + "周目";
       const inner = `<b>${SYM[e[0]] || "－"}</b><small>${lab}${e[1] ? "・" + md(e[1]) : "・以前"}</small>`;
-      return id != null && API.onDrop ? `<button type="button" class="rd ${e[0]}" data-rdrop="${ho + i}" data-rid="${String(id).replace(/"/g, "&quot;")}" aria-label="${ho + i + 1}周目の${SYM[e[0]] || ""}を解かなかったことにする">${inner}</button>` : `<span class="rd ${e[0]}">${inner}</span>`;
-    }).join("")}${id != null && API.onDrop ? `<small class="rd-hint">タップでその周を「解かなかった」ことにできます</small>` : ""}</div>`;
+      return id != null && API.onDrop ? `<button type="button" class="rd ${e[0]}" data-rdrop="${ho + i}" data-rid="${String(id).replace(/"/g, "&quot;")}" aria-label="${ho + i + 1}周目の${SYM[e[0]] || ""}を変える">${inner}</button>` : `<span class="rd ${e[0]}">${inner}</span>`;
+    }).join("")}${id != null && API.onDrop ? `<small class="rd-hint">タップでその周の○△×を変えたり、「解かなかった」ことにしたりできます</small>` : ""}</div>`;
   }
   /* 一覧の行に付ける短い記録（例：1周目× 2周目○） */
   function line(r) {
@@ -6897,13 +6905,39 @@ var Rounds = (function () {
     }
     return wasLast ? "last" : "old";
   }
+  /* i 番目の周の○△×を g に変える（2026-12-16 ユーザー「○×△をそれぞれの周回で選択できるように」）。
+     i がちょうど次の周なら新しい周として足す。戻り値："last"／"old"／""（何もしない）。記録がまだない問題は呼んだ側で mark する */
+  function setIn(res, id, i, g) {
+    const r = res[id]; if (!r || !SYM[g]) return "";
+    const h = Array.isArray(r.h) && r.h.length ? r.h.map(e => e.slice()) : (prevG(r) ? [[prevG(r), 0]] : []);
+    const ho = r.ho || 0, j = i - ho;
+    if (j < 0 || j > h.length) return "";
+    if (j === h.length) h.push([g, Date.now()]); else h[j][0] = g;
+    let nh = h, nho = ho; if (nh.length > MAX) { nho += nh.length - MAX; nh = nh.slice(nh.length - MAX); }
+    r.h = nh; r.ho = nho;
+    const isLast = j >= h.length - 1;
+    if (isLast) { r.ok = g === "ok"; if ("g" in r || true) r.g = g; if (typeof SRS !== "undefined" && SRS.set) SRS.set(id, g); }
+    return isLast ? "last" : "old";
+  }
+  /* 周の印をタップしたときの選択（○・△・×・解かなかったことにする・やめる）。Promise で "ok"|"mid"|"ng"|"drop"|null */
+  function choose(title, canDrop) {
+    return new Promise(done => {
+      if (typeof document === "undefined") return done(null);
+      const ov = document.createElement("div"); ov.className = "rd-pick"; ov.setAttribute("role", "dialog"); ov.setAttribute("aria-label", title);
+      ov.innerHTML = `<div class="rd-box"><p class="rd-ttl">${title}</p><div class="rd-gs">${["ok", "mid", "ng"].map(g => `<button type="button" class="rd-g ${g}" data-g="${g}">${SYM[g]}<small>${{ ok: "できた", mid: "あいまい", ng: "まちがい" }[g]}</small></button>`).join("")}</div>${canDrop ? `<button type="button" class="rd-x" data-g="drop">この周を解かなかったことにする</button>` : ""}<button type="button" class="rd-x" data-g="">やめる</button></div>`;
+      const end = v => { ov.remove(); done(v || null); };
+      ov.addEventListener("click", e => { e.stopPropagation(); if (e.target === ov) return end(null); const b = e.target.closest("[data-g]"); if (b) end(b.dataset.g); }, true);
+      document.body.appendChild(ov);
+    });
+  }
   const label = (r, i) => { const h = r && Array.isArray(r.h) && r.h.length ? r.h : (prevG(r) ? [[prevG(r), 0]] : []); const e = h[i - (r && r.ho || 0)]; return e ? (i + 1) + "周目の" + (SYM[e[0]] || "") : (i + 1) + "周目"; };
   /* 確認してから消す（押しまちがいで記録が消えないように） */
-  function ask(r, i) { return typeof confirm === "undefined" || confirm(label(r, i) + "を、解かなかったことにしますか？\n（この周の記録だけを消します。ほかの周はそのまま残り、番号が詰まります）"); }
-  const API = { next, html, line, top, dropIn, ask, label, onDrop: null };
+  function ask(r, i) { if (API._skip) { API._skip = false; return true; } return typeof confirm === "undefined" || confirm(label(r, i) + "を、解かなかったことにしますか？\n（この周の記録だけを消します。ほかの周はそのまま残り、番号が詰まります）"); }
+  const API = { next, html, line, top, dropIn, setIn, choose, ask, label, onDrop: null, onSet: null, _skip: false };
   if (typeof document !== "undefined") document.addEventListener("click", e => {
     const b = e.target && e.target.closest && e.target.closest("[data-rdrop]"); if (!b || !API.onDrop) return;
-    e.preventDefault(); e.stopPropagation(); API.onDrop(b.dataset.rid, +b.dataset.rdrop);
+    e.preventDefault(); e.stopPropagation(); const id = b.dataset.rid, i = +b.dataset.rdrop;
+    choose((i + 1) + "周目の記録", true).then(c => { if (!c) return; if (c === "drop") { API._skip = true; API.onDrop(id, i); API._skip = false; } else if (API.onSet) API.onSet(id, i, c); });
   }, true);
   if (typeof document !== "undefined" && !document.getElementById("rounds-css")) {
     const st = document.createElement("style"); st.id = "rounds-css";
@@ -6921,7 +6955,15 @@ var Rounds = (function () {
 .rtop .rt-l b{font-size:20px;line-height:1}
 .rtop .rt-l small{font-size:11px;font-weight:600;opacity:.75}
 .rtop .rt-l.ok{color:var(--maru,#cf3b2a)}.rtop .rt-l.mid{color:var(--sankaku,#d08a12)}.rtop .rt-l.ng{color:var(--batsu,#46566a)}
-.rtop .rt-o{font-size:12px;font-weight:700;opacity:.85}`;
+.rtop .rt-o{font-size:12px;font-weight:700;opacity:.85}
+.rd-pick{position:fixed;inset:0;z-index:2147483000;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;padding:16px}
+.rd-box{background:var(--card,#fff);color:var(--ink,#222);border-radius:16px;padding:16px;width:min(340px,100%);box-shadow:0 10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:10px}
+.rd-ttl{margin:0;font-weight:800;text-align:center}
+.rd-gs{display:flex;gap:8px}
+.rd-g{flex:1;font:inherit;font-size:28px;font-weight:900;line-height:1.1;padding:10px 0;border-radius:12px;border:2px solid currentColor;background:transparent;display:flex;flex-direction:column;align-items:center;cursor:pointer}
+.rd-g small{font-size:11px;font-weight:700}
+.rd-g.ok{color:var(--maru,#cf3b2a)}.rd-g.mid{color:var(--sankaku,#d08a12)}.rd-g.ng{color:var(--batsu,#46566a)}
+.rd-x{font:inherit;padding:10px;border-radius:10px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;cursor:pointer}`;
     (document.head || document.documentElement).appendChild(st);
   }
   return API;
@@ -7049,12 +7091,14 @@ MyNote.init("takken-ox-notes");
 /* 周回の記録の1つを「解かなかった」ことにする（一覧の◯周目・問題の下の周回の印をタップ） */
 const QUNROUND=(k,i)=>{const id=S.list[k];const t=Rounds.dropIn(store.res,id,i);if(!t)return;if(t==="empty"){delete store.res[id];SRS.del([id])}if(t!=="old"){if(S.picks)S.picks[k]=undefined;if(k===S.i)S.picked=null;S.results=(S.results||[]).filter(r=>r.id!==id);saveSes()}save();render()};
 Rounds.onDrop=(id,i)=>{const k=S.list.indexOf(id);if(k<0||!Rounds.ask(store.res[id],i))return;QUNROUND(k,i)};
+const QREROUND = (k, i, g) => { const id = S.list[k]; if (!Rounds.setIn(store.res, id, i, g)) return; save(); render(); };   /* 2026-12-16 周ごとに○△×を選び直す */
+Rounds.onSet = (id, i, g) => { const k = S.list.indexOf(id); if (k >= 0) QREROUND(k, i, g); };
 let JP=null,LASTK=null;  /* 今この画面で答えた問題だけ解説を開く */
 QNav.init({
   state:()=>S.view==="quiz"?{n:S.list.length,cur:S.i,status:S.list.map((id,k)=>{const rr=store.res[id];if(rr&&!S.mockx){const g=(rr.h&&rr.h.length?rr.h[rr.h.length-1][0]:"")||SRS.grade(id)||(rr.ok?"ok":"ng");return g};const ans=!(S.picks[k]===undefined||S.picks[k]===null);return markOf(id,ans)||(!ans?"":(S.picks[k]===QI[id].a?"ok":"ng"))}),hist:k=>store.res[S.list[k]],text:k=>QI[S.list[k]].q}:null,
   mark:(k,g)=>{rate(S.list[k],g);render()},
   unmark:k=>{const id=S.list[k];delete store.res[id];SRS.del([id]);if(S.picks)S.picks[k]=undefined;if(k===S.i)S.picked=null;S.results=(S.results||[]).filter(r=>r.id!==id);saveSes();save();render()},
-  unround:QUNROUND,
+  unround:QUNROUND, reround: QREROUND,
   jump:k=>{S.i=k;S.picked=S.picks[k]!==undefined&&S.picks[k]!==null?S.picks[k]:null;saveSes();render();window.scrollTo(0,0)}
 });
 let S={view:"home",list:[],i:0,picked:null,picks:[],results:[],label:"",from:null,key:null};
