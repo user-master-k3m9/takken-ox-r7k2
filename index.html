@@ -6856,6 +6856,8 @@ var Rounds = (function () {
     let ho = r && r.ho || 0;
     if (!h.length && prevG(r)) h.push([prevG(r), 0]);
     const now = Date.now(), last = h[h.length - 1];
+    /* 2026-12-17 まちがえた問題を解き直すときは新しい周を足さず、今の周の印だけ変える（アプリが API.keep を決める） */
+    if (last && API.keep && API.keep()) { last[0] = g; last[1] = now; return { h, ho }; }
     if (!fresh && last && last[1] && now - last[1] < MERGE) { last[0] = g; last[1] = now; }
     else h.push([g, now]);
     if (h.length > MAX) { ho += h.length - MAX; h = h.slice(h.length - MAX); }
@@ -6933,7 +6935,7 @@ var Rounds = (function () {
   const label = (r, i) => { const h = r && Array.isArray(r.h) && r.h.length ? r.h : (prevG(r) ? [[prevG(r), 0]] : []); const e = h[i - (r && r.ho || 0)]; return e ? (i + 1) + "周目の" + (SYM[e[0]] || "") : (i + 1) + "周目"; };
   /* 確認してから消す（押しまちがいで記録が消えないように） */
   function ask(r, i) { if (API._skip) { API._skip = false; return true; } return typeof confirm === "undefined" || confirm(label(r, i) + "を、解かなかったことにしますか？\n（この周の記録だけを消します。ほかの周はそのまま残り、番号が詰まります）"); }
-  const API = { next, html, line, top, dropIn, setIn, choose, ask, label, onDrop: null, onSet: null, _skip: false };
+  const API = { next, html, line, top, dropIn, setIn, choose, ask, label, onDrop: null, onSet: null, keep: null, _skip: false };
   if (typeof document !== "undefined") document.addEventListener("click", e => {
     const b = e.target && e.target.closest && e.target.closest("[data-rdrop]"); if (!b || !API.onDrop) return;
     e.preventDefault(); e.stopPropagation(); const id = b.dataset.rid, i = +b.dataset.rdrop;
@@ -7093,6 +7095,9 @@ const QUNROUND=(k,i)=>{const id=S.list[k];const t=Rounds.dropIn(store.res,id,i);
 Rounds.onDrop=(id,i)=>{const k=S.list.indexOf(id);if(k<0||!Rounds.ask(store.res[id],i))return;QUNROUND(k,i)};
 const QREROUND = (k, i, g) => { const id = S.list[k]; if (!Rounds.setIn(store.res, id, i, g)) return; save(); render(); };   /* 2026-12-16 周ごとに○△×を選び直す */
 Rounds.onSet = (id, i, g) => { const k = S.list.indexOf(id); if (k >= 0) QREROUND(k, i, g); };
+
+/* 2026-12-17 まちがえた問題・やり直しを解くときは、新しい周を足さず今の周の印だけ変える */
+Rounds.keep = () => S.view === "quiz" && !S.mock && (/wrong/.test(String(S.key || "")) || /まちがえた|やり直し|もう一度|×と△/.test(String(S.label || "")));
 let JP=null,LASTK=null;  /* 今この画面で答えた問題だけ解説を開く */
 QNav.init({
   state:()=>S.view==="quiz"?{n:S.list.length,cur:S.i,status:S.list.map((id,k)=>{const rr=store.res[id];if(rr&&!S.mockx){const g=(rr.h&&rr.h.length?rr.h[rr.h.length-1][0]:"")||SRS.grade(id)||(rr.ok?"ok":"ng");return g};const ans=!(S.picks[k]===undefined||S.picks[k]===null);return markOf(id,ans)||(!ans?"":(S.picks[k]===QI[id].a?"ok":"ng"))}),hist:k=>store.res[S.list[k]],text:k=>QI[S.list[k]].q}:null,
